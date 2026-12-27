@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Loja de Bebidas</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,sans-serif;background:#f2f2f7;color:#111}
+header{background:#14532d;color:#fff;padding:16px;font-size:20px;font-weight:700;display:flex;justify-content:space-between}
+header button{background:none;border:1px solid #fff;color:#fff;border-radius:8px;padding:6px 12px}
+nav{display:flex;background:#fff;position:sticky;top:0;border-bottom:1px solid #ddd}
+nav button{flex:1;border:0;background:none;padding:15px 4px;font-size:16px;color:#111}
+nav button.on{color:#14532d;border-bottom:3px solid #14532d;font-weight:700}
+main{max-width:900px;margin:auto;padding:14px}
+section{display:none}section.on{display:block}
+[hidden]{display:none!important}
+.card{background:#fff;border-radius:12px;padding:14px;margin-bottom:14px}
+input,select{width:100%;padding:12px;font-size:16px;border:1px solid #ccc;border-radius:8px;background:#fff;color:#111}
+label{display:block;font-size:13px;margin:8px 0 3px;color:#555}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px}
+.btn{background:#14532d;color:#fff;border:0;border-radius:8px;padding:12px 16px;font-size:16px;margin-top:10px}
+.btn:disabled{opacity:.5}
+.sec{background:#e5e7eb;color:#111}.red{background:#b91c1c}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid #eee}
+.row .btn{margin:0 0 0 4px;padding:8px 12px}
+.low{color:#b91c1c;font-weight:700}
+.big{font-size:24px;font-weight:700}
+small{color:#666}
+</style>
+</head>
+<body>
+<header><span>🍾 Loja de Bebidas</span><button id="sair" hidden>Sair</button></header>
+
+<main id="telaLogin">
+  <form class="card" id="login">
+    <label>E-mail</label><input id="email" type="email" required>
+    <label>Senha</label><input id="senha" type="password" required>
+    <button class="btn">Entrar</button>
+  </form>
+</main>
+
+<div id="app" hidden>
+<nav>
+  <button data-t="venda" class="on">Vender</button>
+  <button data-t="estoque">Estoque</button>
+  <button data-t="relatorio">Relatório</button>
+  <button data-t="backup">Backup</button>
+</nav>
+<main>
+<section id="venda" class="on">
+  <div class="card">
+    <input id="buscaVenda" placeholder="🔍 Buscar bebida">
+    <div id="listaVenda"></div>
+  </div>
+  <div class="card">
+    <b>Carrinho</b>
+    <div id="carrinho"></div>
+    <p class="big">Total: <span id="total"></span></p>
+    <label>Pagamento</label>
+    <select id="pagamento"><option>Dinheiro</option><option>Pix</option><option>Débito</option><option>Crédito</option></select>
+    <button class="btn" id="finalizar">Finalizar venda</button>
+  </div>
+</section>
+<section id="estoque">
+  <form class="card" id="form">
+    <b id="tituloForm">Novo produto</b>
+    <div class="grid">
+      <div><label>Nome</label><input id="nome" required></div>
+      <div><label>Categoria</label><select id="cat"><option>Cerveja</option><option>Vinho</option><option>Destilado</option><option>Refrigerante</option><option>Água</option><option>Energético</option><option>Suco</option><option>Outros</option></select></div>
+      <div><label>Custo (R$)</label><input id="custo" inputmode="decimal" required></div>
+      <div><label>Preço de venda (R$)</label><input id="preco" inputmode="decimal" required></div>
+      <div><label>Quantidade</label><input id="qtd" type="number" min="0" required></div>
+      <div><label>Estoque mínimo</label><input id="min" type="number" min="0" value="5" required></div>
+    </div>
+    <button class="btn">Salvar</button>
+    <button type="button" class="btn sec" id="limpar">Limpar</button>
+  </form>
+  <div class="card">
+    <input id="buscaEstoque" placeholder="🔍 Buscar no estoque">
+    <div id="listaEstoque"></div>
+  </div>
+</section>
+<section id="relatorio">
+  <div class="card"><label>Data</label><input type="date" id="data"><div id="resumo"></div></div>
+  <div class="card"><b>Vendas do dia</b><div id="vendas"></div></div>
+  <div class="card"><b>Estoque baixo</b><div id="baixo"></div></div>
+</section>
+<section id="backup">
+  <div class="card">
+    <button class="btn" id="exportar">Baixar backup</button>
+    <label>Restaurar backup</label><input type="file" id="arquivo" accept=".json">
+  </div>
+</section>
+</main>
+</div>
+
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+import {getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+import {getFirestore, collection, doc, addDoc, updateDoc, deleteDoc, getDocs, onSnapshot, query, where, runTransaction, writeBatch, increment} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+
+// ===== COLE AQUI OS DADOS DO SEU FIREBASE =====
+const firebaseConfig = {
+  apiKey: "AIzaSyC8O7_HIeUGmwEITXul67MYkOiFKRFqg3U",
+  authDomain: "geladao-do-gui.firebaseapp.com",
+  projectId: "geladao-do-gui",
+  appId: "1:663806695235:web:9f4f33ec6f0fec951f41f6"
+};
+// ==============================================
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const fs = getFirestore(app);
+
+const $ = id => document.getElementById(id);
+let produtos = [], vendas = [], carrinho = {}, editando = null, qtdAntes = 0;
+let pararProdutos, pararVendas;
+
+const R = v => v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const num = s => { s = String(s).trim(); if (s.includes(',')) s = s.replace(/\./g,'').replace(',','.'); return Number(s); };
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#'+c.charCodeAt(0)+';');
+const dia = d => new Date(d).toLocaleDateString('sv-SE');
+const achar = id => produtos.find(p => p.id === id);
+const filtrar = t => produtos.filter(p => (p.nome+' '+p.cat).toLowerCase().includes(t.toLowerCase())).sort((a,b) => a.nome.localeCompare(b.nome));
+const erro = e => alert('Não foi possível concluir: ' + e.message);
+const docs = s => s.docs.map(d => ({...d.data(), id:d.id}));
+
+function render(){
+  $('listaVenda').innerHTML = filtrar($('buscaVenda').value).map(p => `
+    <div class="row"><div>${esc(p.nome)}<br><small>${R(p.preco)} · ${p.qtd} un.</small></div>
+    <button class="btn" data-a="mais" data-id="${esc(p.id)}">+ Adicionar</button></div>`).join('') || '<p>Nenhum produto.</p>';
+
+  let total = 0;
+  $('carrinho').innerHTML = Object.entries(carrinho).map(([id,q]) => {
+    const p = achar(id);
+    if (!p) { delete carrinho[id]; return ''; }
+    total += p.preco*q;
+    return `<div class="row"><div>${q}x ${esc(p.nome)}<br><small>${R(p.preco*q)}</small></div>
+      <div><button class="btn sec" data-a="menos" data-id="${esc(id)}">−</button>
+      <button class="btn sec" data-a="mais" data-id="${esc(id)}">+</button></div></div>`;
+  }).join('') || '<p><small>Vazio</small></p>';
+  $('total').textContent = R(total);
+
+  $('listaEstoque').innerHTML = filtrar($('buscaEstoque').value).map(p => `
+    <div class="row"><div>${esc(p.nome)} <small>(${esc(p.cat)})</small><br>
+    <small class="${p.qtd<=p.min?'low':''}">${p.qtd} un. · custo ${R(p.custo)} · venda ${R(p.preco)}</small></div>
+    <div style="white-space:nowrap">
+      <button class="btn" data-a="repor" data-id="${esc(p.id)}">+ Repor</button>
+      <button class="btn sec" data-a="editar" data-id="${esc(p.id)}">✏️</button>
+      <button class="btn red" data-a="excluir" data-id="${esc(p.id)}">🗑</button>
+    </div></div>`).join('') || '<p>Nada encontrado.</p>';
+
+  const doDia = vendas.filter(v => dia(v.data) === $('data').value);
+  const soma = l => l.reduce((s,v) => s+v.total, 0);
+  const lucro = l => l.reduce((s,v) => s+v.total-v.custo, 0);
+  const pag = {};
+  doDia.forEach(v => pag[v.pag] = (pag[v.pag]||0) + v.total);
+  $('resumo').innerHTML = `<p>Vendido no dia<br><span class="big">${R(soma(doDia))}</span></p>
+    <p>Lucro bruto do dia: <b>${R(lucro(doDia))}</b></p>
+    <p>Vendido no mês: <b>${R(soma(vendas))}</b><br>Lucro bruto do mês: <b>${R(lucro(vendas))}</b></p>
+    ${Object.entries(pag).map(([k,v]) => `<small>${esc(k)}: ${R(v)}</small><br>`).join('')}`;
+  $('vendas').innerHTML = doDia.sort((a,b) => b.data.localeCompare(a.data)).map(v => `
+    <div class="row"><div>${v.itens.map(i => `${i.q}x ${esc(i.nome)}`).join(', ')}<br>
+    <small>${new Date(v.data).toLocaleTimeString('pt-BR')} · ${esc(v.pag)} · ${R(v.total)}</small></div>
+    <button class="btn red" data-a="cancelar" data-id="${esc(v.id)}">Cancelar</button></div>`).join('') || '<p><small>Sem vendas</small></p>';
+  $('baixo').innerHTML = produtos.filter(p => p.qtd <= p.min)
+    .map(p => `<div class="row">${esc(p.nome)}<span class="low">${p.qtd} un.</span></div>`).join('') || '<p><small>Tudo certo 👍</small></p>';
+}
+
+// Carrega só as vendas do mês escolhido
+function ouvirVendas(){
+  if (pararVendas) pararVendas();
+  vendas = [];
+  const [a,m] = $('data').value.split('-').map(Number);
+  const q = query(collection(fs,'vendas'),
+    where('data','>=', new Date(a,m-1,1).toISOString()),
+    where('data','<', new Date(a,m,1).toISOString()));
+  pararVendas = onSnapshot(q, s => { vendas = docs(s); render(); }, erro);
+}
+
+onAuthStateChanged(auth, user => {
+  $('telaLogin').hidden = !!user;
+  $('app').hidden = $('sair').hidden = !user;
+  if (pararProdutos) pararProdutos();
+  if (pararVendas) pararVendas();
+  produtos = []; vendas = []; carrinho = {};
+  if (!user) return;
+  $('data').value = dia(new Date());
+  pararProdutos = onSnapshot(collection(fs,'produtos'), s => { produtos = docs(s); render(); }, erro);
+  ouvirVendas();
+});
+
+$('login').onsubmit = e => {
+  e.preventDefault();
+  signInWithEmailAndPassword(auth, $('email').value, $('senha').value)
+    .then(() => $('senha').value = '').catch(e => alert('Não foi possível entrar. Confira e-mail, senha e internet. Código: ' + e.code));
+};
+$('sair').onclick = () => signOut(auth);
+
+$('finalizar').onclick = async () => {
+  const itens = Object.entries(carrinho).map(([id,q]) => ({id, q, ...{nome:achar(id).nome, preco:achar(id).preco}}));
+  if (!itens.length) return alert('Carrinho vazio');
+  const total = itens.reduce((s,i) => s+i.preco*i.q, 0);
+  if (!confirm('Confirmar venda de ' + R(total) + '?')) return;
+  $('finalizar').disabled = true;
+  try {
+    await runTransaction(fs, async t => {
+      const lidos = [];
+      for (const i of itens) lidos.push(await t.get(doc(fs,'produtos',i.id)));
+      let custo = 0;
+      lidos.forEach((s,n) => {
+        const i = itens[n], p = s.data();
+        if (!p) throw new Error(i.nome + ' foi excluído.');
+        if (p.qtd < i.q) throw new Error('Estoque insuficiente de ' + p.nome + ' (restam ' + p.qtd + ').');
+        if (p.preco !== i.preco) throw new Error('O preço de ' + p.nome + ' mudou. Confira e tente de novo.');
+        i.custo = p.custo; custo += p.custo*i.q;
+      });
+      lidos.forEach((s,n) => t.update(s.ref, {qtd: s.data().qtd - itens[n].q}));
+      t.set(doc(collection(fs,'vendas')), {data:new Date().toISOString(), itens, total, custo, pag:$('pagamento').value});
+    });
+    carrinho = {}; render();
+    alert('Venda registrada ✅');
+  } catch(e) { erro(e); }
+  $('finalizar').disabled = false;
+};
+
+async function cancelar(id){
+  if (!confirm('Cancelar esta venda e devolver ao estoque?')) return;
+  await runTransaction(fs, async t => {
+    const v = await t.get(doc(fs,'vendas',id));
+    if (!v.exists()) return;
+    const lidos = [];
+    for (const i of v.data().itens) lidos.push([i, await t.get(doc(fs,'produtos',i.id))]);
+    lidos.forEach(([i,s]) => { if (s.exists()) t.update(s.ref, {qtd: s.data().qtd + i.q}); });
+    t.delete(v.ref);
+  });
+}
+
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-a]');
+  if (!b) return;
+  const id = b.dataset.id, a = b.dataset.a, p = achar(id);
+  try {
+    if (a === 'mais' || a === 'menos') {
+      const q = (carrinho[id]||0) + (a === 'mais' ? 1 : -1);
+      if (a === 'mais' && q > p.qtd) return alert('Estoque insuficiente');
+      if (q <= 0) delete carrinho[id]; else carrinho[id] = q;
+      render();
+    } else if (a === 'repor') {
+      const n = parseInt(prompt('Quantas unidades chegaram?'), 10);
+      if (n > 0) await updateDoc(doc(fs,'produtos',id), {qtd: increment(n)});
+    } else if (a === 'editar') {
+      editando = id; qtdAntes = p.qtd;
+      ['nome','cat','qtd','min'].forEach(k => $(k).value = p[k]);
+      $('custo').value = String(p.custo).replace('.',',');
+      $('preco').value = String(p.preco).replace('.',',');
+      $('tituloForm').textContent = 'Editar produto';
+      scrollTo(0,0);
+    } else if (a === 'excluir') {
+      if (confirm('Excluir este produto?')) await deleteDoc(doc(fs,'produtos',id));
+    } else if (a === 'cancelar') await cancelar(id);
+  } catch(x) { erro(x); }
+});
+
+function limpar(){ editando = null; $('form').reset(); $('tituloForm').textContent = 'Novo produto'; }
+$('limpar').onclick = limpar;
+
+$('form').onsubmit = async e => {
+  e.preventDefault();
+  const p = {nome:$('nome').value.trim(), cat:$('cat').value, custo:num($('custo').value),
+    preco:num($('preco').value), qtd:Number($('qtd').value), min:Number($('min').value)};
+  if (!(p.custo >= 0 && p.preco >= 0)) return alert('Valor inválido');
+  try {
+    if (editando) {
+      // aplica só a diferença, para não apagar vendas feitas em outro aparelho
+      await updateDoc(doc(fs,'produtos',editando), {...p, qtd: increment(p.qtd - qtdAntes)});
+    } else await addDoc(collection(fs,'produtos'), p);
+    limpar();
+  } catch(x) { erro(x); }
+};
+
+$('exportar').onclick = async () => {
+  try {
+    const d = {produtos: docs(await getDocs(collection(fs,'produtos'))), vendas: docs(await getDocs(collection(fs,'vendas')))};
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(d)], {type:'application/json'}));
+    a.download = 'backup-loja-' + dia(new Date()) + '.json';
+    a.click();
+  } catch(x) { erro(x); }
+};
+
+$('arquivo').onchange = async e => {
+  try {
+    const d = JSON.parse(await e.target.files[0].text());
+    const todos = [...d.produtos.map(x => ['produtos',x]), ...d.vendas.map(x => ['vendas',x])];
+    if (!confirm('Restaurar o backup? Registros iguais serão substituídos em todos os aparelhos.')) return;
+    for (let i = 0; i < todos.length; i += 400) {
+      const lote = writeBatch(fs);
+      todos.slice(i,i+400).forEach(([c,{id,...x}]) => lote.set(doc(fs,c,String(id)), x));
+      await lote.commit();
+    }
+    alert('Backup restaurado');
+  } catch(x) { alert('Não foi possível restaurar o arquivo.'); }
+  e.target.value = '';
+};
+
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button, section').forEach(x => x.classList.remove('on'));
+  b.classList.add('on'); $(b.dataset.t).classList.add('on');
+});
+$('buscaVenda').oninput = $('buscaEstoque').oninput = render;
+$('data').onchange = () => { if ($('data').value) ouvirVendas(); };
+</script>
+</body>
+</html>
