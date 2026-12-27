@@ -4,15 +4,16 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>Loja de Bebidas</title>
+<title>Geladão do Gui</title>
+<link rel="apple-touch-icon" href="icon.png">
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:-apple-system,sans-serif;background:#f2f2f7;color:#111}
-header{background:#14532d;color:#fff;padding:16px;font-size:20px;font-weight:700;display:flex;justify-content:space-between}
+header{background:#1e3a8a;color:#fff;padding:16px;font-size:20px;font-weight:700;display:flex;justify-content:space-between}
 header button{background:none;border:1px solid #fff;color:#fff;border-radius:8px;padding:6px 12px}
 nav{display:flex;background:#fff;position:sticky;top:0;border-bottom:1px solid #ddd}
 nav button{flex:1;border:0;background:none;padding:15px 4px;font-size:16px;color:#111}
-nav button.on{color:#14532d;border-bottom:3px solid #14532d;font-weight:700}
+nav button.on{color:#1e3a8a;border-bottom:3px solid #1e3a8a;font-weight:700}
 main{max-width:900px;margin:auto;padding:14px}
 section{display:none}section.on{display:block}
 [hidden]{display:none!important}
@@ -20,7 +21,7 @@ section{display:none}section.on{display:block}
 input,select{width:100%;padding:12px;font-size:16px;border:1px solid #ccc;border-radius:8px;background:#fff;color:#111}
 label{display:block;font-size:13px;margin:8px 0 3px;color:#555}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px}
-.btn{background:#14532d;color:#fff;border:0;border-radius:8px;padding:12px 16px;font-size:16px;margin-top:10px}
+.btn{background:#1e3a8a;color:#fff;border:0;border-radius:8px;padding:12px 16px;font-size:16px;margin-top:10px}
 .btn:disabled{opacity:.5}
 .sec{background:#e5e7eb;color:#111}.red{background:#b91c1c}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid #eee}
@@ -31,7 +32,7 @@ small{color:#666}
 </style>
 </head>
 <body>
-<header><span>🍾 Loja de Bebidas</span><button id="sair" hidden>Sair</button></header>
+<header><span>🍺 Geladão do Gui</span><button id="sair" hidden>Sair</button></header>
 
 <main id="telaLogin">
   <form class="card" id="login">
