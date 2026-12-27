@@ -13,6 +13,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root{
+  color-scheme:light;
   --bg:#EDF3F2; --surface:#FFFFFF; --surface-2:#E2EBEA; --ink:#12262B; --muted:#546A71; --line:#CBD8D6;
   --cap:#1E3A8A; --cap-hover:#172F70; --on-cap:#FFFFFF;
   --profit:#16704D; --profit-bg:#D8EEE3; --cost:#B4C5C8;
@@ -26,7 +27,7 @@
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
-    --bg:#0D1C20; --surface:#142A30; --surface-2:#1B363D; --ink:#E6F0EE; --muted:#94ABB1; --line:#2A464E;
+    color-scheme:dark; --bg:#0D1C20; --surface:#142A30; --surface-2:#1B363D; --ink:#E6F0EE; --muted:#94ABB1; --line:#2A464E;
     --cap:#7C9DF2; --cap-hover:#98B2F6; --on-cap:#071233;
     --profit:#4DC48F; --profit-bg:#153A2D; --cost:#3A5A63;
     --warn:#F2C56B; --warn-bg:#3C2E0E; --danger:#FF8F86; --danger-bg:#41201D;
@@ -34,7 +35,7 @@
   }
 }
 :root[data-theme="dark"]{
-  --bg:#0D1C20; --surface:#142A30; --surface-2:#1B363D; --ink:#E6F0EE; --muted:#94ABB1; --line:#2A464E;
+  color-scheme:dark; --bg:#0D1C20; --surface:#142A30; --surface-2:#1B363D; --ink:#E6F0EE; --muted:#94ABB1; --line:#2A464E;
   --cap:#7C9DF2; --cap-hover:#98B2F6; --on-cap:#071233;
   --profit:#4DC48F; --profit-bg:#153A2D; --cost:#3A5A63;
   --warn:#F2C56B; --warn-bg:#3C2E0E; --danger:#FF8F86; --danger-bg:#41201D;
@@ -71,7 +72,7 @@ main{padding:28px clamp(16px,3vw,40px) 60px;min-width:0;max-width:1180px;width:1
 .loading{padding:60px 0;color:var(--muted);text-align:center}
 
 /* controls */
-.btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:9px 16px;border-radius:8px;border:1px solid var(--line);background:var(--surface);font-weight:600;text-decoration:none}
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:9px 16px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-weight:600;text-decoration:none}
 .btn:hover{background:var(--surface-2)}
 .btn.primary{background:var(--cap);border-color:var(--cap);color:var(--on-cap)}
 .btn.primary:hover{background:var(--cap-hover)}
@@ -81,8 +82,10 @@ main{padding:28px clamp(16px,3vw,40px) 60px;min-width:0;max-width:1180px;width:1
 .seg{display:inline-flex;flex-wrap:wrap;gap:4px;padding:4px;background:var(--surface-2);border-radius:10px}
 .seg button{min-height:38px;padding:6px 14px;border:0;border-radius:7px;background:transparent;font-weight:600;color:var(--muted)}
 .seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.12)}
-input[type=text],input[type=search],input[type=number],input[type=tel],select,textarea,.q{width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
+input[type=text],input[type=search],input[type=number],input[type=tel],input[type=date],input[type=datetime-local],input[type=password],select,textarea,.q{width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
 .search{max-width:380px}
+input[type=date],input[type=datetime-local]{-webkit-appearance:none;appearance:none;display:block;min-width:0;text-align:left}
+input::-webkit-date-and-time-value{text-align:left;min-height:1.45em}
 select{appearance:auto}
 .field{display:grid;gap:5px;margin-bottom:14px}
 .field>label,.field>span.lbl{font-weight:600;font-size:.92rem}
