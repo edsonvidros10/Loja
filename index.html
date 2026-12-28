@@ -106,6 +106,7 @@ select{appearance:auto}
 .tbl th{text-align:left;font-weight:600;font-size:.84rem;color:var(--muted);padding:8px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
 .tbl td{padding:11px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
 .tbl tr:last-child td{border-bottom:0}
+.tbl td:last-child:has(button){position:sticky;right:0;background:var(--surface);box-shadow:-8px 0 8px -8px rgba(0,0,0,.25);white-space:nowrap}
 .tbl .r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tbl .sub{display:block;color:var(--muted);font-size:.86rem}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;background:var(--cat,var(--muted))}
@@ -340,8 +341,8 @@ function capSvg(){
 const S = {clientes:[], produtos:[], vendas:[], entradas:[], caixa:[]};
 const P = {db:null, downloads:null, assets:null, sample:null};
 const ui = {tab:'painel', loading:true, periodo:'mes', busca:'', catPdv:'', cart:[], clienteId:'', desconto:0, pagto:'Dinheiro', vencimento:'', split:{},
-            qProd:'', qCli:'', qVend:'', perVend:'mes', stVend:'todas', voltarPdv:false, qCompra:'', perCompra:'mes',
-            stCli:'todas', perCaixa:'mes', tipoCaixa:'', catCaixa:'', qCaixa:'', fvDe:'', fvAte:'', fvCli:'', fvProd:'', fvPag:'', relCliente:'', relSituacao:'todas', agrupCompra:'fornecedor', rkPer:'tudo', rkDe:'', rkAte:'', rkCats:[], rkVer:'produtos', rkOrd:'qtd'};
+            qProd:'', qCli:'', qVend:'', perVend:'mes', stVend:'todas', voltarPdv:false, qCompra:'', perCompra:'tudo', cpDe:'', cpAte:'',
+            stCli:'todas', perCaixa:'mes', tipoCaixa:'', catCaixa:'', qCaixa:'', fvDe:'', fvAte:'', fvCli:'', fvProd:'', fvPag:'', relCliente:'', relSituacao:'todas', agrupCompra:'produto', rkPer:'tudo', rkDe:'', rkAte:'', rkCats:[], rkVer:'produtos', rkOrd:'qtd'};
 let saveChain = Promise.resolve();
 let dirty = false;
 const FOTOS = window.FOTOS = {};
@@ -891,12 +892,16 @@ function salvarEdicaoEntrada(f){
 /* ---------- COMPRAS ---------- */
 function todasCompras(){ return S.entradas.filter(e => e.tipo === 'compra'); }
 function comprasDoPeriodo(){
-  const [a, b] = range(ui.perCompra);
+  const [a, b] = ui.perCompra === 'custom' ? [ui.cpDe || '0000-00-00', ui.cpAte || '9999-99-99'] : range(ui.perCompra);
   return todasCompras().filter(e => e.data.slice(0, 10) >= a && e.data.slice(0, 10) <= b);
 }
 function comprasFiltradas(){
   const q = norm(ui.qCompra);
   return comprasDoPeriodo().filter(e => !q || norm(e.nome + ' ' + (e.fornecedor || '')).includes(q)).sort((a, b) => b.data.localeCompare(a.data));
+}
+function perCompraTxt(){
+  if (ui.perCompra !== 'custom') return PERIODOS[ui.perCompra].toLowerCase();
+  return `de ${ui.cpDe ? fmtData(ui.cpDe) : 'o início'} até ${ui.cpAte ? fmtData(ui.cpAte) : 'hoje'}`;
 }
 function graficoComprasMes(){
   const nomesMes = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'], hoje = new Date(), meses = [];
@@ -909,10 +914,10 @@ function graficoComprasMes(){
 }
 function porFornecedor(es){
   const m = new Map();
-  es.forEach(e => { const k = e.fornecedor || 'Sem fornecedor informado'; const o = m.get(k) || {nome:k, total:0, n:0}; o.total += e.qtd * e.custo; o.n++; m.set(k, o); });
+  es.forEach(e => { const nome = (e.fornecedor || '').trim() || 'Sem fornecedor informado', k = norm(nome); const o = m.get(k) || {nome, total:0, n:0}; o.total += e.qtd * e.custo; o.n++; m.set(k, o); });
   return [...m.values()].sort((a, b) => b.total - a.total);
 }
-const AGRUP_COMPRA_LBL = {fornecedor:'Fornecedor', dia:'Dia', semana:'Semana', mes:'Mês'};
+const AGRUP_COMPRA_LBL = {produto:'Produto', fornecedor:'Fornecedor', dia:'Dia', semana:'Semana', mes:'Mês'};
 function inicioSemana(dataStr){
   const d = new Date(dataStr.slice(0, 10) + 'T00:00:00'), dow = (d.getDay() + 6) % 7;
   d.setDate(d.getDate() - dow); return ymd(d);
@@ -922,7 +927,8 @@ function agruparCompras(es, modo){
   const m = new Map();
   es.forEach(e => {
     let k, label;
-    if (modo === 'fornecedor'){ k = e.fornecedor || 'Sem fornecedor informado'; label = k; }
+    if (modo === 'fornecedor'){ label = (e.fornecedor || '').trim() || 'Sem fornecedor informado'; k = norm(label); }
+    else if (modo === 'produto'){ k = e.pid; label = e.nome; }
     else if (modo === 'dia'){ k = e.data.slice(0, 10); label = fmtData(k); }
     else if (modo === 'semana'){ k = inicioSemana(e.data); label = `${fmtData(k)} a ${fmtData(fimSemana(k))}`; }
     else { k = e.data.slice(0, 7); label = `${MES_NOME[+k.slice(5, 7) - 1]} de ${k.slice(0, 4)}`; }
@@ -930,7 +936,7 @@ function agruparCompras(es, modo){
     o.total += e.qtd * e.custo; o.un += e.qtd; o.n++; m.set(k, o);
   });
   const l = [...m.values()];
-  return modo === 'fornecedor' ? l.sort((a, b) => b.total - a.total) : l.sort((a, b) => b.chave.localeCompare(a.chave));
+  return (modo === 'fornecedor' || modo === 'produto') ? l.sort((a, b) => b.total - a.total) : l.sort((a, b) => b.chave.localeCompare(a.chave));
 }
 function tblComprasAgrupado(){
   const l = agruparCompras(comprasDoPeriodo(), ui.agrupCompra);
@@ -998,14 +1004,18 @@ function viewCompras(){
     <div class="kpi"><span>Lucro estimado na revenda</span><b class="${lucroEst < 0 ? 'neg' : 'pos'}">${brl(lucroEst)}</b></div></div>
   <p class="hint" style="margin-top:-10px">Lucro estimado = preço de venda atual do produto menos o custo de compra, pelos preços cadastrados agora (pode variar se você mudar o preço depois).</p>`;
   const rankFor = fornecedores.length ? `<div class="replace-list">${fornecedores.map(f => `<div class="rep"><div><b>${esc(f.nome)}</b><span>${f.n} ${f.n === 1 ? 'compra' : 'compras'}</span></div><span>${brl(f.total)}</span></div>`).join('')}</div>` : '<p class="empty-inline">Sem fornecedores no período.</p>';
-  return head + kpis + `<section class="card" style="margin-bottom:18px"><h2>Gasto em compras por mês</h2>${graficoComprasMes()}<p class="hint" style="margin-top:8px">Mês atual em destaque, sempre com os últimos 12 meses, sem depender do filtro abaixo.</p></section>
-  <div class="toolbar"><input type="search" class="search" placeholder="Buscar por produto ou fornecedor" value="${esc(ui.qCompra)}" data-input="qCompra" aria-label="Buscar compras">
-    <select style="width:auto" data-change="perCompra" aria-label="Período">${Object.entries(PERIODOS).map(([k, lb]) => `<option value="${k}" ${ui.perCompra === k ? 'selected' : ''}>${lb}</option>`).join('')}</select></div>
-  <div class="cols"><section id="lst-compras">${tblCompras()}</section><section class="card"><h2>Por fornecedor</h2>${rankFor}</section></div>
-  <div class="toolbar" style="justify-content:space-between;margin-top:30px"><h2>Relatório de compras</h2>${P.downloads ? '<div><button class="btn small" data-act="pdf-compras">PDF sintético</button> <button class="btn small" data-act="pdf-compras-analitico">PDF analítico</button> <button class="btn small" data-act="csv-compras">Baixar CSV</button></div>' : ''}</div>
-  <p class="hint" style="margin:-6px 0 10px">O sintético soma por ${AGRUP_COMPRA_LBL[ui.agrupCompra].toLowerCase()} (abaixo); o analítico lista produto por produto, um por linha.</p>
-  <div class="toolbar" style="margin:0 0 10px"><select style="width:auto" data-change="filtroCompraAgrup" aria-label="Agrupar por">${Object.entries(AGRUP_COMPRA_LBL).map(([k, lb]) => `<option value="${k}" ${ui.agrupCompra === k ? 'selected' : ''}>Agrupar por ${lb.toLowerCase()}</option>`).join('')}</select><p class="hint" style="margin:0">Usa o mesmo período selecionado acima.</p></div>
-  <div id="lst-compras-agrup">${tblComprasAgrupado()}</div>`;
+  const filtro = `<div class="fbox">
+    <div class="field"><label for="cp-per">Período</label><select id="cp-per" data-change="perCompra">${Object.entries({...PERIODOS, custom:'Escolher datas'}).map(([k, lb]) => `<option value="${k}" ${ui.perCompra === k ? 'selected' : ''}>${lb}</option>`).join('')}</select></div>
+    <div class="field"><label for="cp-de">Data inicial</label><input type="date" id="cp-de" data-change="cpData" data-k="cpDe" value="${esc(ui.cpDe)}"></div>
+    <div class="field"><label for="cp-ate">Data final</label><input type="date" id="cp-ate" data-change="cpData" data-k="cpAte" value="${esc(ui.cpAte)}"></div></div>`;
+  const relatorio = `<section class="card" style="margin-bottom:18px"><h2>Relatório de compras</h2>
+    <div class="seg" style="margin-bottom:12px">${['produto','mes','fornecedor','dia','semana'].map(k => `<button data-act="cp-agrup" data-v="${k}" aria-pressed="${ui.agrupCompra === k}">Por ${AGRUP_COMPRA_LBL[k].toLowerCase()}</button>`).join('')}</div>
+    <div id="lst-compras-agrup">${tblComprasAgrupado()}</div>
+    ${P.downloads ? '<div class="toolbar" style="margin:10px 0 0"><button class="btn small" data-act="pdf-compras">PDF resumido</button><button class="btn small" data-act="pdf-compras-analitico">PDF detalhado</button><button class="btn small" data-act="csv-compras">Baixar CSV</button></div>' : ''}</section>`;
+  return head + filtro + kpis + relatorio + `<h2 style="margin-bottom:10px">Compras feitas</h2>
+  <div class="toolbar"><input type="search" class="search" placeholder="Buscar por produto ou fornecedor" value="${esc(ui.qCompra)}" data-input="qCompra" aria-label="Buscar compras"></div>
+  <section id="lst-compras">${tblCompras()}</section>
+  <section class="card" style="margin-top:18px"><h2>Gasto em compras por mês</h2>${graficoComprasMes()}<p class="hint" style="margin-top:8px">Mês atual em destaque, sempre com os últimos 12 meses.</p></section>`;
 }
 
 
@@ -1342,7 +1352,7 @@ function tblClientes(){
   if (!l.length) return '<p class="empty-inline">Nenhum cliente encontrado.</p>';
   return `<div class="card scroll" style="padding:6px"><table class="tbl"><thead><tr><th>Cliente</th><th>Telefone</th><th class="r">Compras</th><th class="r">Total comprado</th><th class="r">Deve (fiado)</th><th></th></tr></thead><tbody>${l.map(c => {
     const vs = S.vendas.filter(v => v.clienteId === c.id && !v.cancelada), dev = aberto(c);
-    return `<tr><td><b>${esc(c.nome)}</b>${c.obs ? `<span class="sub">${esc(c.obs)}</span>` : ''}</td><td>${esc(c.telefone || '')}</td><td class="r">${vs.length}</td><td class="r">${brl(sum(vs, v => v.total))}</td><td class="r">${dev > 0 ? `<span class="chip warn">${brl(dev)}</span>` : '<span class="hint">Em dia</span>'}</td><td class="r"><button class="btn small" data-act="ver-cliente" data-id="${c.id}">Abrir</button></td></tr>`;
+    return `<tr><td><b>${esc(c.nome)}</b>${c.obs ? `<span class="sub">${esc(c.obs)}</span>` : ''}</td><td>${esc(c.telefone || '')}</td><td class="r">${vs.length}</td><td class="r">${brl(sum(vs, v => v.total))}</td><td class="r">${dev > 0 ? `<span class="chip warn">${brl(dev)}</span>` : '<span class="hint">Em dia</span>'}</td><td class="r"><button class="btn small" data-act="editar-cliente" data-id="${c.id}">Editar</button> <button class="btn small" data-act="ver-cliente" data-id="${c.id}">Abrir</button></td></tr>`;
   }).join('')}</tbody></table></div>`;
 }
 function viewClientes(){
@@ -1787,7 +1797,7 @@ function pdfComprasSintetico(){
   const rows = l.map(x => [x.label, nf(x.n), nf(x.un), brl(x.total)]);
   previewReport({
     title:'Relatório de compras — sintético',
-    meta:[`Período: ${PERIODOS[ui.perCompra].toLowerCase()}`, `Agrupado por: ${AGRUP_COMPRA_LBL[ui.agrupCompra].toLowerCase()}`],
+    meta:[`Período: ${perCompraTxt()}`, `Agrupado por: ${AGRUP_COMPRA_LBL[ui.agrupCompra].toLowerCase()}`],
     columns:[{label:AGRUP_COMPRA_LBL[ui.agrupCompra]}, {label:'Compras', align:'r'}, {label:'Unidades', align:'r'}, {label:'Total gasto', align:'r'}],
     rows,
     totalsHtml:`Total gasto no período: ${brl(totalGeral)}`,
@@ -1797,7 +1807,7 @@ function pdfComprasSintetico(){
       const left = 40, right = 555; let y = 54;
       doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.text('Relatório de compras — sintético', left, y); y += 20;
       doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
-      doc.text(`Período: ${PERIODOS[ui.perCompra].toLowerCase()}    Agrupado por: ${AGRUP_COMPRA_LBL[ui.agrupCompra].toLowerCase()}`, left, y); y += 24;
+      doc.text(`Período: ${perCompraTxt()}    Agrupado por: ${AGRUP_COMPRA_LBL[ui.agrupCompra].toLowerCase()}`, left, y); y += 24;
       doc.setFont('helvetica', 'bold'); doc.setFontSize(10);
       doc.text(AGRUP_COMPRA_LBL[ui.agrupCompra], left, y); doc.text('Compras', left + 280, y); doc.text('Unidades', left + 360, y); doc.text('Total gasto', right, y, {align:'right'}); y += 6;
       doc.setLineWidth(0.6); doc.line(left, y, right, y); y += 14;
@@ -1827,7 +1837,7 @@ function pdfComprasAnalitico(){
   const rows = l.map(e => [fmtData(e.data), e.fornecedor || '—', e.nome, nf(e.qtd), brl(e.custo), brl(e.qtd * e.custo), brl(lucroEstimadoEntrada(e)), pagStr(e)]);
   previewReport({
     title:'Relatório de compras — analítico',
-    meta:[`Período: ${PERIODOS[ui.perCompra].toLowerCase()}`, `${nf(l.length)} ${l.length === 1 ? 'produto comprado' : 'produtos comprados'}, um por linha`],
+    meta:[`Período: ${perCompraTxt()}`, `${nf(l.length)} ${l.length === 1 ? 'produto comprado' : 'produtos comprados'}, um por linha`],
     columns:[{label:'Data'}, {label:'Fornecedor'}, {label:'Produto'}, {label:'Qtd', align:'r'}, {label:'Custo unit.', align:'r'}, {label:'Total', align:'r'}, {label:'Lucro estimado', align:'r'}, {label:'Pagamento'}],
     rows,
     totalsHtml:`Total gasto no período: ${brl(totalGeral)} · Lucro estimado na revenda: ${brl(lucroGeral)}${temAberto ? ' (inclui itens marcados * ainda a pagar)' : ''}`,
@@ -1837,7 +1847,7 @@ function pdfComprasAnalitico(){
       const left = 40, right = 555; let y = 54;
       doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.text('Relatório de compras — analítico', left, y); y += 20;
       doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
-      doc.text(`Período: ${PERIODOS[ui.perCompra].toLowerCase()}    ${nf(l.length)} ${l.length === 1 ? 'produto' : 'produtos'}, um por linha`, left, y); y += 24;
+      doc.text(`Período: ${perCompraTxt()}    ${nf(l.length)} ${l.length === 1 ? 'produto' : 'produtos'}, um por linha`, left, y); y += 24;
       const cData = left, cForn = left + 48, cProd = left + 138, cQtd = left + 288, cCusto = left + 335, cTotal = left + 400, cLucro = right;
       doc.setFont('helvetica', 'bold'); doc.setFontSize(9);
       doc.text('Data', cData, y); doc.text('Fornecedor', cForn, y); doc.text('Produto', cProd, y);
@@ -2222,7 +2232,10 @@ function pdfRanking(){
       return doc;
     }});
 }
+Object.assign(ACTS, { 'cp-agrup': d => { ui.agrupCompra = d.v; render(); } });
 Object.assign(CHANGES, {
+  perCompra: el => { ui.perCompra = el.value; if (el.value !== 'custom'){ ui.cpDe = ''; ui.cpAte = ''; } render(); },
+  cpData: el => { ui[el.dataset.k] = el.value; ui.perCompra = (ui.cpDe || ui.cpAte) ? 'custom' : 'tudo'; render(); },
   rkPer: el => { ui.rkPer = el.value; if (el.value !== 'custom'){ ui.rkDe = ''; ui.rkAte = ''; } render(); },
   rkData: el => { ui[el.dataset.k] = el.value; ui.rkPer = (ui.rkDe || ui.rkAte) ? 'custom' : 'tudo'; render(); }
 });
