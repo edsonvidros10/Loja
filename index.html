@@ -1382,7 +1382,7 @@ function detalheCliente(id){
   modal(`<h2>${esc(c.nome)}</h2>
   <dl class="kv"><dt>Telefone</dt><dd>${esc(c.telefone || 'Não informado')}</dd>${c.obs ? `<dt>Observação</dt><dd>${esc(c.obs)}</dd>` : ''}<dt>Compras</dt><dd>${ok.length}, total ${brl(sum(ok, v => v.total))}</dd><dt>Deve no fiado</dt><dd>${dev > 0 ? `<span class="chip warn">${brl(dev)}</span>` : 'Nada em aberto'}</dd></dl>
   ${vs.length ? `<div class="extrato scroll"><table class="tbl"><thead><tr><th>Venda</th><th>Data</th><th>Produtos</th><th class="r">Total</th><th>Situação</th><th></th></tr></thead><tbody>${mostrar.map(linhaVendaCliente).join('')}</tbody></table></div>${vs.length > 60 ? `<p class="hint" style="margin-top:6px">Mostrando as 60 vendas mais recentes.</p>` : ''}` : '<p class="empty-inline">Este cliente ainda não comprou.</p>'}
-  <div class="dlg-actions" style="margin-top:16px"><button class="btn" data-act="editar-cliente" data-id="${id}">Editar cadastro</button>${dev > 0 ? `<button class="btn primary" data-act="receber-cliente" data-id="${id}">Receber ${brl(dev)}</button>` : ''}${dev > 0 && P.downloads ? `<button class="btn" data-act="pdf-cliente" data-id="${id}">Baixar cobrança em PDF</button>` : ''}<button class="btn" data-act="fechar">Fechar</button></div>`);
+  <div class="dlg-actions" style="margin-top:16px"><button class="btn" data-act="editar-cliente" data-id="${id}">Editar cadastro</button>${dev > 0 ? `<button class="btn primary" data-act="receber-cliente" data-id="${id}">Receber ${brl(dev)}</button>` : ''}${ok.length && P.downloads ? `<button class="btn" data-act="pdf-cliente" data-id="${id}">Extrato do fiado em PDF</button>` : ''}<button class="btn" data-act="fechar">Fechar</button></div>`);
 }
 
 /* ---------- VENDAS ---------- */
@@ -1624,46 +1624,71 @@ function previewReport(opts){
   d.onclose = null;
   if (!d.open) d.showModal();
 }
+function linhasExtrato(id){
+  const pagosDe = v => {
+    let l = (v.pagamentos || []).map(p => ({data:p.data || v.data, valor:p.valor, forma:p.forma}));
+    if (v.pago){ const falta = r2(v.total - sum(l, p => p.valor)); if (falta > 0.009) l.push({data:v.pagoEm || v.data, valor:falta, forma:v.formaRecebimento || (v.pagto === 'Fiado' || v.pagto === 'Misto' ? '' : v.pagto)}); }
+    return l;
+  };
+  const todas = S.vendas.filter(v => v.clienteId === id && !v.cancelada && (v.pagto === 'Fiado' || !v.pago || (v.pagamentos || []).some(p => !p.imediato)))
+    .map(v => ({v, pags:pagosDe(v)}));
+  const ultimo = x => x.pags.reduce((m, p) => p.data > m ? p.data : m, x.v.data);
+  /* entram as compras em aberto e as quitadas desde a mais antiga em aberto; sem dívida, as quitadas nos últimos 30 dias */
+  const abertas = todas.filter(x => !x.v.pago).map(x => x.v.data).sort();
+  let desde = abertas[0];
+  if (!desde && todas.length){ const d = new Date(todas.map(ultimo).sort().pop().slice(0, 10) + 'T12:00:00'); d.setDate(d.getDate() - 30); desde = ymd(d); }
+  const incl = todas.filter(x => !x.v.pago || ultimo(x) >= desde);
+  const linhas = incl.map(x => ({data:x.v.data, desc:x.v.itens.map(i => `${i.qtd}x ${i.nome}`).join(', '), compra:x.v.total, pago:0}));
+  const pagamentos = new Map();
+  incl.forEach(x => x.pags.forEach(p => {
+    const k = p.data + '|' + p.forma, o = pagamentos.get(k) || {data:p.data, desc:'PAGAMENTO' + (p.forma ? ' em ' + p.forma : ''), compra:0, pago:0};
+    o.pago = r2(o.pago + p.valor); pagamentos.set(k, o);
+  }));
+  linhas.push(...pagamentos.values());
+  linhas.sort((a, b) => a.data.localeCompare(b.data) || b.compra - a.compra);
+  let saldo = 0;
+  linhas.forEach(l => { saldo = r2(saldo + l.compra - l.pago); l.saldo = saldo; });
+  return {linhas, comprado:r2(sum(linhas, l => l.compra)), pago:r2(sum(linhas, l => l.pago)), aberto:r2(sum(incl, x => x.v.pago ? 0 : saldoVenda(x.v)))};
+}
 function pdfCliente(id){
   const c = cli(id); if (!c) return;
-  const vs = S.vendas.filter(v => v.clienteId === id && !v.cancelada && !v.pago).sort((a, b) => a.data.localeCompare(b.data));
-  if (!vs.length) return toast('Este cliente não tem valores em aberto.', 'erro');
-  const total = sum(vs, v => v.total);
-  const rows = vs.map(v => [fmtData(v.data), v.itens.map(i => `${i.qtd}x ${i.nome}`).join(', '), brl(v.total)]);
+  const e = linhasExtrato(id);
+  if (!e.linhas.length) return toast('Este cliente não tem compras no fiado.', 'erro');
+  const rows = e.linhas.map(l => [fmtData(l.data), l.desc, l.compra ? brl(l.compra) : '', l.pago ? brl(l.pago) : '', brl(l.saldo)]);
+  const resumo = `Total das compras: ${brl(e.comprado)} · Já pagou: ${brl(e.pago)} · EM ABERTO: ${brl(e.aberto)}`;
   previewReport({
-    title:'Cobrança em aberto',
+    title:'Geladão do Gui — Extrato do fiado',
     meta:[`Cliente: ${c.nome}`, c.telefone ? `Telefone: ${c.telefone}` : null].filter(Boolean),
-    columns:[{label:'Data'}, {label:'Produtos'}, {label:'Valor', align:'r'}],
+    columns:[{label:'Data'}, {label:'Descrição'}, {label:'Compra', align:'r'}, {label:'Pagou', align:'r'}, {label:'Devendo', align:'r'}],
     rows,
-    totalsHtml:`Total a pagar em aberto: ${brl(total)}`,
-    filename:`cobranca-${norm(c.nome).replace(/\s+/g, '-')}.pdf`,
+    totalsHtml:esc(resumo),
+    filename:`extrato-${norm(c.nome).replace(/[^a-z0-9]+/g, '-')}.pdf`,
     build(){
       const doc = new (getJsPDF())({unit:'pt', format:'a4'});
       const left = 40, right = 555; let y = 54;
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.text('Cobrança em aberto', left, y); y += 24;
-      doc.setFont('helvetica', 'normal'); doc.setFontSize(11);
-      doc.text(`Cliente: ${c.nome}`, left, y); y += 16;
-      if (c.telefone){ doc.text(`Telefone: ${c.telefone}`, left, y); y += 16; }
-      const agora = new Date();
-      doc.text(`Emitido em: ${fmtData(ymd(agora))} às ${String(agora.getHours()).padStart(2, '0')}:${String(agora.getMinutes()).padStart(2, '0')}`, left, y); y += 26;
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(10);
-      doc.text('Data', left, y); doc.text('Produtos', left + 70, y); doc.text('Valor', right, y, {align:'right'}); y += 6;
-      doc.setLineWidth(0.6); doc.line(left, y, right, y); y += 14;
-      doc.setFont('helvetica', 'normal');
-      vs.forEach(v => {
-        const txt = v.itens.map(i => `${i.qtd}x ${i.nome}`).join(', ');
-        const linhas = doc.splitTextToSize(txt, 345);
-        const altura = Math.max(13, linhas.length * 12);
-        if (y + altura > 780){ doc.addPage(); y = 54; }
-        doc.text(fmtData(v.data), left, y);
-        doc.text(linhas, left + 70, y);
-        doc.text(brl(v.total), right, y, {align:'right'});
-        y += altura + 6;
+      const forte = (s, t) => { doc.setFont('helvetica', s); doc.setFontSize(t); };
+      forte('bold', 16); doc.text('Geladão do Gui', left, y); y += 18;
+      forte('normal', 12); doc.text('Extrato do fiado', left, y); y += 22;
+      forte('normal', 11); doc.text(`Cliente: ${c.nome}`, left, y); y += 15;
+      if (c.telefone){ doc.text(`Telefone: ${c.telefone}`, left, y); y += 15; }
+      doc.text(`Emitido em: ${fmtData(ymd(new Date()))} às ${fmtHora(nowStr())}`, left, y); y += 24;
+      const cab = () => { forte('bold', 10); doc.text('Data', left, y); doc.text('Descrição', left + 66, y); doc.text('Compra', 410, y, {align:'right'}); doc.text('Pagou', 480, y, {align:'right'}); doc.text('Devendo', right, y, {align:'right'}); y += 6; doc.line(left, y, right, y); y += 14; };
+      cab();
+      e.linhas.forEach(l => {
+        forte(l.pago ? 'bold' : 'normal', 10);
+        const txt = doc.splitTextToSize(l.desc, 270), alt = txt.length * 12;
+        if (y + alt > 790){ doc.addPage(); y = 54; cab(); forte(l.pago ? 'bold' : 'normal', 10); }
+        doc.text(fmtData(l.data), left, y); doc.text(txt, left + 66, y);
+        if (l.compra) doc.text(brl(l.compra), 410, y, {align:'right'});
+        if (l.pago) doc.text(brl(l.pago), 480, y, {align:'right'});
+        doc.text(brl(l.saldo), right, y, {align:'right'});
+        y += alt + 6;
       });
-      y += 8; doc.setLineWidth(0.8); doc.line(left, y, right, y); y += 22;
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(13);
-      doc.text('Total a pagar em aberto:', left, y);
-      doc.text(brl(total), right, y, {align:'right'});
+      if (y > 730){ doc.addPage(); y = 54; }
+      y += 4; doc.line(left, y, right, y); y += 20;
+      const tot = (rot, val) => { doc.text(rot, left, y); doc.text(brl(val), right, y, {align:'right'}); y += 18; };
+      forte('normal', 11); tot('Total das compras', e.comprado); tot('Já pagou', e.pago);
+      forte('bold', 14); tot('EM ABERTO', e.aberto);
       return doc;
     }
   });
