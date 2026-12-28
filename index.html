@@ -341,7 +341,7 @@ const S = {clientes:[], produtos:[], vendas:[], entradas:[], caixa:[]};
 const P = {db:null, downloads:null, assets:null, sample:null};
 const ui = {tab:'painel', loading:true, periodo:'mes', busca:'', catPdv:'', cart:[], clienteId:'', desconto:0, pagto:'Dinheiro', vencimento:'', split:{},
             qProd:'', qCli:'', qVend:'', perVend:'mes', stVend:'todas', voltarPdv:false, qCompra:'', perCompra:'mes',
-            stCli:'todas', perCaixa:'mes', tipoCaixa:'', catCaixa:'', qCaixa:'', fvDe:'', fvAte:'', fvCli:'', fvProd:'', fvPag:'', relCliente:'', relSituacao:'todas', agrupCompra:'fornecedor'};
+            stCli:'todas', perCaixa:'mes', tipoCaixa:'', catCaixa:'', qCaixa:'', fvDe:'', fvAte:'', fvCli:'', fvProd:'', fvPag:'', relCliente:'', relSituacao:'todas', agrupCompra:'fornecedor', rkPer:'tudo', rkCats:[], rkVer:'produtos', rkOrd:'qtd'};
 let saveChain = Promise.resolve();
 let dirty = false;
 const FOTOS = window.FOTOS = {};
@@ -577,7 +577,7 @@ function viewVender(){
     <div class="cart-head"><h2>Carrinho</h2>${ui.cart.length ? '<button class="btn small" data-act="limpar">Limpar</button>' : ''}</div>
     <div id="cart-items">${cartItens()}</div>
     <div class="field" style="margin:0"><label for="f-cli">Cliente</label><div style="display:flex;gap:8px"><select id="f-cli" data-change="cliente">${cliOpts()}</select><button class="btn" data-act="novo-cliente-pdv" type="button">Novo</button></div></div>
-    <div class="field" style="margin:0"><label for="f-desc">Desconto (R$)</label><input type="text" id="f-desc" inputmode="decimal" placeholder="0,00" value="${ui.desconto ? String(ui.desconto).replace('.', ',') : ''}" data-input="desconto"></div>
+    <div class="field" style="margin:0"><label for="f-desc">Desconto (R$)</label><input type="text" id="f-desc" inputmode="decimal" placeholder="0,00" value="${ui.desconto ? din(ui.desconto) : ''}" data-input="desconto"></div>
     <div class="field" style="margin:0"><span class="lbl">Forma de pagamento</span><div class="paybtns" id="pay-opts" role="group" aria-label="Forma de pagamento">${payBtns()}</div></div>
     <div id="split-box">${splitHtml()}</div>
     <div id="venc-venda">${vencVendaHtml()}</div>
@@ -648,7 +648,7 @@ function viewProdutos(){
 }
 function formProduto(id){
   const p = id ? prod(id) : null, v = (k, d = '') => esc(p ? (p[k] ?? d) : d);
-  const money = k => p ? String(p[k]).replace('.', ',') : '';
+  const money = k => p ? din(p[k]) : '';
   const fotoField = P.assets ? `<div class="field"><span class="lbl">Foto do produto (opcional)</span><div class="foto-row"><div class="foto-prev" id="foto-prev">${p && p.foto ? `<img src="${fotoUrl(p.foto)}" alt="">` : ico('produtos')}</div><div class="foto-pick"><input type="file" id="p-foto" accept="image/*" data-photo="produto">${p && p.foto ? '<button type="button" class="btn small" data-act="remover-foto">Remover foto</button>' : ''}<button type="button" class="btn small" data-act="buscar-foto">Buscar foto real na internet</button>${P.sample ? '<button type="button" class="btn small" data-act="sugerir-foto" id="btn-sug">Desenho com IA</button>' : ''}</div></div><div id="foto-sug" aria-live="polite"></div></div>` : '';
   modal(`<h2>${p ? 'Editar produto' : 'Novo produto'}</h2>
   <form data-form="produto" data-id="${id || ''}" data-foto="${p && p.foto ? p.foto : ''}" autocomplete="off">
@@ -738,7 +738,7 @@ function pedItemLucro(it){ return r2((pedItemPrecoVenda(it) - it.custo) * it.qtd
 function pedLucroCalc(){ return r2(sum(PED.itens, it => pedItemLucro(it))); }
 function pedItensHtml(){
   if (!PED.itens.length) return '<p class="empty-inline">Nenhum produto adicionado ainda. Escolha um produto abaixo.</p>';
-  return PED.itens.map((it, idx) => { const lucro = pedItemLucro(it); return `<div class="line ev-line"><div class="l-info"><b>${esc(it.nome)}</b><span>R$ <input type="text" class="mini-preco" inputmode="decimal" data-change="ped-custo" data-idx="${idx}" value="${String(it.custo).replace('.', ',')}" aria-label="Custo de ${esc(it.nome)}"> cada</span><span class="hint" style="display:block">Venda: ${brl(pedItemPrecoVenda(it))} cada · Lucro estimado: <b class="${lucro < 0 ? 'neg' : 'pos'}">${brl(lucro)}</b></span></div><div class="step"><button type="button" data-act="ped-menos" data-idx="${idx}" aria-label="Diminuir quantidade">−</button><input class="q" data-change="ped-qtd" data-idx="${idx}" inputmode="numeric" value="${it.qtd}" aria-label="Quantidade de ${esc(it.nome)}"><button type="button" data-act="ped-mais" data-idx="${idx}" aria-label="Aumentar quantidade">+</button></div><div class="l-sub">${brl(it.qtd * it.custo)}</div><button type="button" class="btn small danger" data-act="ped-remover" data-idx="${idx}" aria-label="Remover ${esc(it.nome)}">✕</button></div>`; }).join('');
+  return PED.itens.map((it, idx) => { const lucro = pedItemLucro(it); return `<div class="line ev-line"><div class="l-info"><b>${esc(it.nome)}</b><span>R$ <input type="text" class="mini-preco" inputmode="decimal" data-change="ped-custo" data-idx="${idx}" value="${din(it.custo)}" aria-label="Custo de ${esc(it.nome)}"> cada</span><span class="hint" style="display:block">Venda: ${brl(pedItemPrecoVenda(it))} cada · Lucro estimado: <b class="${lucro < 0 ? 'neg' : 'pos'}">${brl(lucro)}</b></span></div><div class="step"><button type="button" data-act="ped-menos" data-idx="${idx}" aria-label="Diminuir quantidade">−</button><input class="q" data-change="ped-qtd" data-idx="${idx}" inputmode="numeric" value="${it.qtd}" aria-label="Quantidade de ${esc(it.nome)}"><button type="button" data-act="ped-mais" data-idx="${idx}" aria-label="Aumentar quantidade">+</button></div><div class="l-sub">${brl(it.qtd * it.custo)}</div><button type="button" class="btn small danger" data-act="ped-remover" data-idx="${idx}" aria-label="Remover ${esc(it.nome)}">✕</button></div>`; }).join('');
 }
 function pedTotalHtml(){
   const lucro = pedLucroCalc();
@@ -842,7 +842,7 @@ function formEditarEntrada(id){
     ${pedidoNote}
     <div class="grid2">
       <div class="field"><label for="ee-q">${e.tipo === 'baixa' ? 'Quantidade retirada' : 'Quantidade'}</label><input type="number" id="ee-q" name="qtd" min="1" step="1" value="${Math.abs(e.qtd)}" inputmode="numeric" required></div>
-      ${comCusto ? `<div class="field"><label for="ee-c">Custo por unidade (R$)</label><input type="text" id="ee-c" name="custo" inputmode="decimal" value="${String(e.custo).replace('.', ',')}"></div>` : ''}
+      ${comCusto ? `<div class="field"><label for="ee-c">Custo por unidade (R$)</label><input type="text" id="ee-c" name="custo" inputmode="decimal" value="${din(e.custo)}"></div>` : ''}
     </div>
     ${e.tipo === 'compra' ? `<div class="field"><label for="ee-f">Fornecedor</label><input type="text" id="ee-f" name="fornecedor" value="${esc(e.fornecedor || '')}"></div><div class="field"><label for="ee-pg">Forma de pagamento</label><select id="ee-pg" name="pagto">${PAGTO.map(x => `<option ${(e.pagto || 'Dinheiro') === x ? 'selected' : ''}>${x}</option>`).join('')}</select>${e.pago === false ? '<p class="hint" style="margin-top:4px">Esta compra está em aberto. Mude para uma forma à vista aqui, ou use "Marcar pago" na lista.</p>' : ''}</div>${e.pago === false ? `<div class="field"><label for="ee-venc">Data prevista de pagamento (opcional)</label><input type="date" id="ee-venc" name="vencimento" value="${esc(e.vencimento || '')}"></div>` : ''}` : `<div class="field"><label for="ee-m">Observação</label><input type="text" id="ee-m" name="motivo" value="${esc(e.motivo || '')}"></div>`}
     <div class="field"><label for="ee-d">Data e hora</label><input type="datetime-local" id="ee-d" name="data" value="${e.data.slice(0, 16)}"></div>
@@ -1166,7 +1166,7 @@ function formCaixaManual(tipo, id){
     <div class="field"><label for="cm-cat">Categoria</label><select id="cm-cat" name="categoria">${catsFinal.map(c => `<option ${e && e.categoria === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
     <div class="field"><label for="cm-desc">Descrição</label><input type="text" id="cm-desc" name="descricao" value="${e ? esc(e.descricao) : ''}" placeholder="Ex.: gasolina da moto, almoço, pagamento do funcionário, retirada para uso pessoal" required></div>
     <div class="grid2">
-      <div class="field"><label for="cm-valor">Valor (R$)</label><input type="text" id="cm-valor" name="valor" inputmode="decimal" value="${e ? String(e.valor).replace('.', ',') : ''}" placeholder="0,00" required></div>
+      <div class="field"><label for="cm-valor">Valor (R$)</label><input type="text" id="cm-valor" name="valor" inputmode="decimal" value="${e ? din(e.valor) : ''}" placeholder="0,00" required></div>
       <div class="field"><label for="cm-data">Data e hora</label><input type="datetime-local" id="cm-data" name="data" value="${e ? e.data.slice(0, 16) : nowStr().slice(0, 16)}"></div>
     </div>
     <div class="field"><label for="cm-forma">Forma</label><select id="cm-forma" name="pagto">${FORMAS_CAIXA.map(x => `<option ${(e ? e.pagto : 'Dinheiro') === x ? 'selected' : ''}>${x}</option>`).join('')}</select><p class="hint" style="margin-top:4px">De qual caixa (dinheiro, Pix, débito ou crédito) o valor sai ou entra.</p></div>
@@ -1328,7 +1328,7 @@ function viewRelatorios(){
   const abertos = clientesEmAberto(), totalAberto = sum(abertos, x => x.total);
   const head = `<header class="ph"><h1>Relatórios</h1></header>`;
   const kpisAb = `<div class="kpis"><div class="kpi"><span>Total a receber</span><b>${brl(totalAberto)}</b></div><div class="kpi"><span>Clientes devendo</span><b>${nf(abertos.length)}</b></div><div class="kpi"><span>Vendas em aberto</span><b>${nf(sum(abertos, x => x.vs.length))}</b></div></div>`;
-  return head + viewExtratoCliente() +
+  return head + viewRanking() + viewExtratoCliente() +
     `<div class="toolbar" style="justify-content:space-between"><h2>Clientes em aberto (fiado)</h2>${P.downloads && abertos.length ? '<div><button class="btn small" data-act="pdf-abertos">Baixar PDF</button> <button class="btn small" data-act="csv-abertos">Baixar CSV</button></div>' : ''}</div>${kpisAb}${relatorioAbertos()}
     <div class="toolbar" style="justify-content:space-between;margin-top:30px"><h2>Vendas por mês</h2>${P.downloads ? '<button class="btn small" data-act="csv-vendas-mes">Baixar CSV</button>' : ''}</div>
     <section class="card" style="margin-bottom:18px">${graficoVendasMes()}</section>${tblVendasMes()}`;
@@ -1354,7 +1354,7 @@ function formCliente(id){
   const c = id ? cli(id) : null, v = k => esc(c ? (c[k] || '') : '');
   modal(`<h2>${c ? 'Editar cliente' : 'Novo cliente'}</h2><form data-form="cliente" data-id="${id || ''}" autocomplete="off">
     <div class="field"><label for="c-n">Nome</label><input type="text" id="c-n" name="nome" value="${v('nome')}" required></div>
-    <div class="field"><label for="c-t">Telefone (opcional)</label><input type="tel" id="c-t" name="telefone" value="${v('telefone')}" inputmode="tel"></div>
+    <div class="field"><label for="c-t">Telefone (opcional)</label><input type="tel" id="c-t" name="telefone" value="${v('telefone')}" inputmode="tel" placeholder="(85) 99999-9999"></div>
     <div class="field"><label for="c-o">Endereço ou observação (opcional)</label><input type="text" id="c-o" name="obs" value="${v('obs')}" placeholder="Ex.: entrega na Rua das Flores, 120"></div>
     <p class="form-err" role="alert"></p>
     <div class="dlg-actions">${c ? '<button type="button" class="btn danger spacer" data-act="excluir-cliente" data-id="' + id + '">Excluir</button>' : ''}<button type="button" class="btn" data-act="fechar">Cancelar</button><button class="btn primary" type="submit">Salvar</button></div></form>`);
@@ -1478,7 +1478,7 @@ function formDataPagamento(title, msg, onConfirm, opts){
   opts = opts || {};
   pagamentoCallback = onConfirm;
   const formaField = opts.pedirForma ? `<div class="field"><label for="dp-forma">${esc(opts.formaLabel || 'Forma')}</label><select id="dp-forma" name="forma">${FORMAS_CAIXA.map(x => `<option ${x === (opts.formaPadrao || 'Dinheiro') ? 'selected' : ''}>${x}</option>`).join('')}</select></div>` : '';
-  const valorField = opts.pedirValor ? `<div class="field"><label for="dp-valor">Valor pago agora (R$)</label><input type="text" id="dp-valor" name="valor" inputmode="decimal" value="${String(opts.valorPadrao ?? 0).replace('.', ',')}" required><p class="hint" style="margin-top:4px">Pode informar um valor menor para registrar um pagamento parcial; o restante continua em aberto.</p></div>` : '';
+  const valorField = opts.pedirValor ? `<div class="field"><label for="dp-valor">Valor pago agora (R$)</label><input type="text" id="dp-valor" name="valor" inputmode="decimal" value="${din(opts.valorPadrao)}" required><p class="hint" style="margin-top:4px">Pode informar um valor menor para registrar um pagamento parcial; o restante continua em aberto.</p></div>` : '';
   modal(`<h2>${esc(title)}</h2>
   <form data-form="data-pagamento">
     ${msg ? `<p class="hint" style="margin-bottom:14px">${esc(msg)}</p>` : ''}
@@ -1515,7 +1515,7 @@ function abrirEditarVenda(id){
     <div class="field"><span class="lbl">Itens</span><div id="ev-items">${evItensHtml()}</div>
       <div style="margin-top:8px"><select id="ev-add" data-change="ev-add" aria-label="Adicionar produto"><option value="">+ Adicionar produto…</option>${[...S.produtos].sort((a, b) => pn(a).localeCompare(pn(b), 'pt-BR')).map(p => `<option value="${p.id}">${esc(pn(p))}</option>`).join('')}</select></div>
     </div>
-    <div class="field"><label for="ev-desc">Desconto (R$)</label><input type="text" id="ev-desc" inputmode="decimal" value="${EV.desconto ? String(EV.desconto).replace('.', ',') : ''}" data-input="ev-desconto"></div>
+    <div class="field"><label for="ev-desc">Desconto (R$)</label><input type="text" id="ev-desc" inputmode="decimal" value="${EV.desconto ? din(EV.desconto) : ''}" data-input="ev-desconto"></div>
     <div class="field"><label for="ev-data">Data e hora</label><input type="datetime-local" id="ev-data" value="${v.data.slice(0, 16)}"></div>
     <div id="ev-totals">${evTotaisHtml()}</div>
     <p class="form-err" role="alert"></p>
@@ -1532,7 +1532,7 @@ function evCalc(){
 }
 function evItensHtml(){
   if (!EV.itens.length) return '<p class="empty-inline">Sem itens. Escolha um produto acima para adicionar.</p>';
-  return EV.itens.map((it, idx) => `<div class="line ev-line"><div class="l-info"><b>${esc(it.nome)}</b><span>R$ <input type="text" class="mini-preco" inputmode="decimal" data-change="ev-preco" data-idx="${idx}" value="${String(it.preco).replace('.', ',')}" aria-label="Preço de ${esc(it.nome)}"> cada</span></div><div class="step"><button type="button" data-act="ev-menos" data-idx="${idx}" aria-label="Diminuir quantidade">−</button><input class="q" data-change="ev-qtd" data-idx="${idx}" inputmode="numeric" value="${it.qtd}" aria-label="Quantidade de ${esc(it.nome)}"><button type="button" data-act="ev-mais" data-idx="${idx}" aria-label="Aumentar quantidade">+</button></div><div class="l-sub">${brl(it.preco * it.qtd)}</div><button type="button" class="btn small danger" data-act="ev-remover" data-idx="${idx}" aria-label="Remover ${esc(it.nome)}">✕</button></div>`).join('');
+  return EV.itens.map((it, idx) => `<div class="line ev-line"><div class="l-info"><b>${esc(it.nome)}</b><span>R$ <input type="text" class="mini-preco" inputmode="decimal" data-change="ev-preco" data-idx="${idx}" value="${din(it.preco)}" aria-label="Preço de ${esc(it.nome)}"> cada</span></div><div class="step"><button type="button" data-act="ev-menos" data-idx="${idx}" aria-label="Diminuir quantidade">−</button><input class="q" data-change="ev-qtd" data-idx="${idx}" inputmode="numeric" value="${it.qtd}" aria-label="Quantidade de ${esc(it.nome)}"><button type="button" data-act="ev-mais" data-idx="${idx}" aria-label="Aumentar quantidade">+</button></div><div class="l-sub">${brl(it.preco * it.qtd)}</div><button type="button" class="btn small danger" data-act="ev-remover" data-idx="${idx}" aria-label="Remover ${esc(it.nome)}">✕</button></div>`).join('');
 }
 function evTotaisHtml(){
   const t = evCalc();
@@ -2116,6 +2116,80 @@ document.addEventListener('keydown', ev => {
   }
 });
 document.addEventListener('focusout', () => { if (dirty) setTimeout(() => { if (dirty && !typing()) render(); }, 60); });
+
+/* ---------- campos que se formatam sozinhos ---------- */
+const din = n => (Number(n) || 0).toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2});
+function formatarTelefone(s){
+  const d = s.replace(/\D/g, '').slice(0, 11);
+  if (!d) return '';
+  if (d.length <= 2) return '(' + d;
+  const corte = d.length === 11 ? 7 : 6;
+  return `(${d.slice(0, 2)}) ${d.slice(2, corte)}${d.length > corte ? '-' + d.slice(corte) : ''}`;
+}
+document.addEventListener('input', ev => {
+  const el = ev.target;
+  if (!el.matches) return;
+  if (el.matches('input[type=tel]')) el.value = formatarTelefone(el.value);
+  else if (el.matches('input[inputmode=decimal]')){
+    const d = el.value.replace(/\D/g, '').slice(0, 11);
+    el.value = !d || (+d === 0 && /^deleteContent/.test(ev.inputType || '')) ? '' : din(+d / 100);
+  }
+}, true);
+document.addEventListener('focusin', ev => { const el = ev.target; if (el.matches && el.matches('input[inputmode=decimal]')) setTimeout(() => { try { el.select(); } catch (e) {} }, 0); });
+
+/* ---------- MAIS VENDIDOS ---------- */
+function ranking(){
+  const prods = new Map(), clientes = new Map(), cats = new Map();
+  const soma = (m, k, nome, q, f, l) => { const o = m.get(k) || {nome, qtd:0, fat:0, lucro:0, itens:new Map()}; o.qtd += q; o.fat += f; o.lucro += l; m.set(k, o); return o; };
+  vendasNo(ui.rkPer).forEach(v => {
+    const sub = sum(v.itens, i => i.preco * i.qtd), fator = sub ? v.total / sub : 1;
+    v.itens.forEach(i => {
+      const p = prod(i.pid), cat = p ? p.categoria : 'Outros';
+      if (ui.rkCats.length && !ui.rkCats.includes(cat)) return;
+      const fat = i.preco * i.qtd * fator, lucro = fat - i.custo * i.qtd;
+      soma(prods, i.pid, i.nome, i.qtd, fat, lucro).cat = cat;
+      const c = soma(clientes, v.clienteId || '', v.clienteNome || 'Consumidor final', i.qtd, fat, lucro);
+      c.itens.set(i.nome, (c.itens.get(i.nome) || 0) + i.qtd);
+      soma(cats, cat, cat, i.qtd, fat, lucro);
+    });
+  });
+  const ordem = m => [...m.values()].sort((a, b) => b[ui.rkOrd] - a[ui.rkOrd]);
+  return {produtos:ordem(prods), clientes:ordem(clientes), categorias:ordem(cats)};
+}
+const RK_VER = {produtos:'Produto', clientes:'Cliente', categorias:'Categoria'};
+const comprou = o => [...o.itens].sort((a, b) => b[1] - a[1]).map(([n, q]) => `${q}x ${n}`).join(', ');
+const rkFiltro = () => `${PERIODOS[ui.rkPer]} · ${ui.rkCats.length ? ui.rkCats.join(', ') : 'Todas as categorias'}`;
+function viewRanking(){
+  const r = ranking(), l = r[ui.rkVer], tot = r.categorias;
+  const botoes = (act, atual, ops) => `<div class="seg">${ops.map(([k, t]) => `<button data-act="${act}" data-v="${k}" aria-pressed="${atual === k}">${t}</button>`).join('')}</div>`;
+  const tabela = l.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>${RK_VER[ui.rkVer]}</th><th class="r">Unidades</th><th class="r">Vendeu</th><th class="r">Lucro</th></tr></thead><tbody>${l.map((o, i) => `<tr><td><b>${i + 1}º ${esc(o.nome)}</b>${ui.rkVer === 'produtos' ? `<span class="sub">${esc(o.cat)}</span>` : ui.rkVer === 'clientes' ? `<span class="sub">${esc(comprou(o))}</span>` : ''}</td><td class="r">${nf(o.qtd)}</td><td class="r">${brl(o.fat)}</td><td class="r ${o.lucro >= 0 ? 'pos' : 'neg'}">${brl(o.lucro)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty-inline">Nenhuma venda com esse filtro.</p>';
+  return `<section class="card" style="margin-bottom:18px"><h2>Mais vendidos</h2>
+  <div class="field" style="max-width:260px"><label for="rk-per">Período</label><select id="rk-per" data-change="filtroRel" data-k="rkPer">${Object.entries(PERIODOS).map(([k, t]) => `<option value="${k}" ${ui.rkPer === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+  <p class="hint">Marque uma ou várias categorias:</p>
+  <div class="cats"><button data-act="rk-cat" data-v="" aria-pressed="${!ui.rkCats.length}">Todas</button>${Object.keys(CATS).map(c => `<button data-act="rk-cat" data-v="${c}" aria-pressed="${ui.rkCats.includes(c)}">${ui.rkCats.includes(c) ? '✓ ' : ''}${c}</button>`).join('')}</div>
+  <div class="toolbar">${botoes('rk-ver', ui.rkVer, [['produtos','Por produto'],['clientes','Por cliente'],['categorias','Por categoria']])}${botoes('rk-ord', ui.rkOrd, [['qtd','Mais unidades'],['lucro','Mais lucro']])}</div>
+  <div class="kpis"><div class="kpi"><span>Unidades</span><b>${nf(sum(tot, o => o.qtd))}</b></div><div class="kpi"><span>Vendeu</span><b>${brl(sum(tot, o => o.fat))}</b></div><div class="kpi"><span>Lucro</span><b class="pos">${brl(sum(tot, o => o.lucro))}</b></div></div>
+  ${tabela}<p class="hint" style="margin-top:8px">Inclui vendas no fiado. Vendas canceladas ficam de fora.</p>${l.length ? '<button class="btn small" data-act="rk-pdf" style="margin-top:10px">Baixar PDF</button>' : ''}</section>`;
+}
+function pdfRanking(){
+  const l = ranking()[ui.rkVer], titulo = 'Mais vendidos por ' + RK_VER[ui.rkVer].toLowerCase();
+  const rows = l.map((o, i) => [`${i + 1}º ${o.nome}`, nf(o.qtd), brl(o.fat), brl(o.lucro)]);
+  const total = `Total: ${nf(sum(l, o => o.qtd))} unidades · Vendeu ${brl(sum(l, o => o.fat))} · Lucro ${brl(sum(l, o => o.lucro))}`;
+  previewReport({title:titulo, meta:[rkFiltro()], columns:[{label:RK_VER[ui.rkVer]}, {label:'Unidades', align:'r'}, {label:'Vendeu', align:'r'}, {label:'Lucro', align:'r'}], rows, totalsHtml:esc(total), filename:`mais-vendidos-${ymd(new Date())}.pdf`,
+    build(){
+      const doc = new (getJsPDF())({unit:'pt', format:'a4'}); let y = 54;
+      doc.setFontSize(16); doc.text(titulo, 40, y); y += 18; doc.setFontSize(10); doc.text(rkFiltro(), 40, y); y += 24;
+      const linha = c => { if (y > 790){ doc.addPage(); y = 54; } doc.text(c[0].slice(0, 46), 40, y); doc.text(c[1], 370, y, {align:'right'}); doc.text(c[2], 460, y, {align:'right'}); doc.text(c[3], 555, y, {align:'right'}); y += 16; };
+      linha([RK_VER[ui.rkVer], 'Unidades', 'Vendeu', 'Lucro']); rows.forEach(linha); y += 8; doc.text(total, 40, y);
+      return doc;
+    }});
+}
+Object.assign(ACTS, {
+  'rk-cat': d => { ui.rkCats = !d.v ? [] : ui.rkCats.includes(d.v) ? ui.rkCats.filter(c => c !== d.v) : [...ui.rkCats, d.v]; render(); },
+  'rk-ver': d => { ui.rkVer = d.v; render(); },
+  'rk-ord': d => { ui.rkOrd = d.v; render(); },
+  'rk-pdf': () => pdfRanking()
+});
 
 /* ---------- importar ---------- */
 async function importarDados(file){
