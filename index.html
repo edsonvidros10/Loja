@@ -341,7 +341,7 @@ const S = {clientes:[], produtos:[], vendas:[], entradas:[], caixa:[]};
 const P = {db:null, downloads:null, assets:null, sample:null};
 const ui = {tab:'painel', loading:true, periodo:'mes', busca:'', catPdv:'', cart:[], clienteId:'', desconto:0, pagto:'Dinheiro', vencimento:'', split:{},
             qProd:'', qCli:'', qVend:'', perVend:'mes', stVend:'todas', voltarPdv:false, qCompra:'', perCompra:'mes',
-            stCli:'todas', perCaixa:'mes', tipoCaixa:'', catCaixa:'', qCaixa:'', fvDe:'', fvAte:'', fvCli:'', fvProd:'', fvPag:'', relCliente:'', relSituacao:'todas', agrupCompra:'fornecedor', rkPer:'tudo', rkCats:[], rkVer:'produtos', rkOrd:'qtd'};
+            stCli:'todas', perCaixa:'mes', tipoCaixa:'', catCaixa:'', qCaixa:'', fvDe:'', fvAte:'', fvCli:'', fvProd:'', fvPag:'', relCliente:'', relSituacao:'todas', agrupCompra:'fornecedor', rkPer:'tudo', rkDe:'', rkAte:'', rkCats:[], rkVer:'produtos', rkOrd:'qtd'};
 let saveChain = Promise.resolve();
 let dirty = false;
 const FOTOS = window.FOTOS = {};
@@ -2138,10 +2138,20 @@ document.addEventListener('input', ev => {
 document.addEventListener('focusin', ev => { const el = ev.target; if (el.matches && el.matches('input[inputmode=decimal]')) setTimeout(() => { try { el.select(); } catch (e) {} }, 0); });
 
 /* ---------- MAIS VENDIDOS ---------- */
+function rkVendas(){
+  if (ui.rkPer !== 'custom') return vendasNo(ui.rkPer);
+  const a = ui.rkDe || '0000-00-00', b = ui.rkAte || '9999-99-99';
+  return S.vendas.filter(v => !v.cancelada && v.data.slice(0, 10) >= a && v.data.slice(0, 10) <= b);
+}
+function rkPeriodo(){
+  if (ui.rkPer === 'custom') return `de ${ui.rkDe ? fmtData(ui.rkDe) : 'o início'} até ${ui.rkAte ? fmtData(ui.rkAte) : 'hoje'}`;
+  if (ui.rkPer === 'tudo'){ const d = rkVendas().map(v => v.data).sort(); return d.length ? `de ${fmtData(d[0])} até ${fmtData(d[d.length - 1])}` : 'Tudo'; }
+  const [a, b] = range(ui.rkPer); return a === b ? fmtData(a) : `de ${fmtData(a)} até ${fmtData(b)}`;
+}
 function ranking(){
   const prods = new Map(), clientes = new Map(), cats = new Map();
   const soma = (m, k, nome, q, f, l) => { const o = m.get(k) || {nome, qtd:0, fat:0, lucro:0, itens:new Map()}; o.qtd += q; o.fat += f; o.lucro += l; m.set(k, o); return o; };
-  vendasNo(ui.rkPer).forEach(v => {
+  rkVendas().forEach(v => {
     const sub = sum(v.itens, i => i.preco * i.qtd), fator = sub ? v.total / sub : 1;
     v.itens.forEach(i => {
       const p = prod(i.pid), cat = p ? p.categoria : 'Outros';
@@ -2158,13 +2168,16 @@ function ranking(){
 }
 const RK_VER = {produtos:'Produto', clientes:'Cliente', categorias:'Categoria'};
 const comprou = o => [...o.itens].sort((a, b) => b[1] - a[1]).map(([n, q]) => `${q}x ${n}`).join(', ');
-const rkFiltro = () => `${PERIODOS[ui.rkPer]} · ${ui.rkCats.length ? ui.rkCats.join(', ') : 'Todas as categorias'}`;
+const rkFiltro = () => `Período: ${rkPeriodo()} · ${ui.rkCats.length ? ui.rkCats.join(', ') : 'Todas as categorias'}`;
 function viewRanking(){
   const r = ranking(), l = r[ui.rkVer], tot = r.categorias;
   const botoes = (act, atual, ops) => `<div class="seg">${ops.map(([k, t]) => `<button data-act="${act}" data-v="${k}" aria-pressed="${atual === k}">${t}</button>`).join('')}</div>`;
   const tabela = l.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>${RK_VER[ui.rkVer]}</th><th class="r">Unidades</th><th class="r">Vendeu</th><th class="r">Lucro</th></tr></thead><tbody>${l.map((o, i) => `<tr><td><b>${i + 1}º ${esc(o.nome)}</b>${ui.rkVer === 'produtos' ? `<span class="sub">${esc(o.cat)}</span>` : ui.rkVer === 'clientes' ? `<span class="sub">${esc(comprou(o))}</span>` : ''}</td><td class="r">${nf(o.qtd)}</td><td class="r">${brl(o.fat)}</td><td class="r ${o.lucro >= 0 ? 'pos' : 'neg'}">${brl(o.lucro)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty-inline">Nenhuma venda com esse filtro.</p>';
   return `<section class="card" style="margin-bottom:18px"><h2>Mais vendidos</h2>
-  <div class="field" style="max-width:260px"><label for="rk-per">Período</label><select id="rk-per" data-change="filtroRel" data-k="rkPer">${Object.entries(PERIODOS).map(([k, t]) => `<option value="${k}" ${ui.rkPer === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+  <div class="fbox" style="margin-bottom:8px"><div class="field"><label for="rk-per">Período</label><select id="rk-per" data-change="rkPer">${Object.entries({...PERIODOS, custom:'Escolher datas'}).map(([k, t]) => `<option value="${k}" ${ui.rkPer === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+  <div class="field"><label for="rk-de">Data inicial</label><input type="date" id="rk-de" data-change="rkData" data-k="rkDe" value="${esc(ui.rkDe)}"></div>
+  <div class="field"><label for="rk-ate">Data final</label><input type="date" id="rk-ate" data-change="rkData" data-k="rkAte" value="${esc(ui.rkAte)}"></div></div>
+  <p style="margin-bottom:12px"><b>Período: ${rkPeriodo()}</b></p>
   <p class="hint">Marque uma ou várias categorias:</p>
   <div class="cats"><button data-act="rk-cat" data-v="" aria-pressed="${!ui.rkCats.length}">Todas</button>${Object.keys(CATS).map(c => `<button data-act="rk-cat" data-v="${c}" aria-pressed="${ui.rkCats.includes(c)}">${ui.rkCats.includes(c) ? '✓ ' : ''}${c}</button>`).join('')}</div>
   <div class="toolbar">${botoes('rk-ver', ui.rkVer, [['produtos','Por produto'],['clientes','Por cliente'],['categorias','Por categoria']])}${botoes('rk-ord', ui.rkOrd, [['qtd','Mais unidades'],['lucro','Mais lucro']])}</div>
@@ -2184,6 +2197,10 @@ function pdfRanking(){
       return doc;
     }});
 }
+Object.assign(CHANGES, {
+  rkPer: el => { ui.rkPer = el.value; if (el.value !== 'custom'){ ui.rkDe = ''; ui.rkAte = ''; } render(); },
+  rkData: el => { ui[el.dataset.k] = el.value; ui.rkPer = (ui.rkDe || ui.rkAte) ? 'custom' : 'tudo'; render(); }
+});
 Object.assign(ACTS, {
   'rk-cat': d => { ui.rkCats = !d.v ? [] : ui.rkCats.includes(d.v) ? ui.rkCats.filter(c => c !== d.v) : [...ui.rkCats, d.v]; render(); },
   'rk-ver': d => { ui.rkVer = d.v; render(); },
