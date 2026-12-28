@@ -752,7 +752,7 @@ function pedVencHtml(){
 }
 function pedidoModalHtml(){
   const l = [...S.produtos].sort((a, b) => pn(a).localeCompare(pn(b), 'pt-BR'));
-  return `<h2>Registrar compra</h2>
+  return `<h2>${PED.edit ? 'Editar compra' : 'Registrar compra'}</h2>
   <form data-form="entrada" autocomplete="off">
     <p class="hint" style="margin-bottom:14px">Lance todos os produtos da mesma nota ou pedido e escolha a forma de pagamento no final.</p>
     <div class="field"><label for="ped-forn">Fornecedor (opcional)</label><input type="text" id="ped-forn" name="fornecedor" value="${esc(PED.fornecedor)}"></div>
@@ -763,9 +763,9 @@ function pedidoModalHtml(){
     <div id="ped-totals">${pedTotalHtml()}</div>
     <div class="field"><span class="lbl">Forma de pagamento</span><div class="paybtns" id="ped-pay-opts" role="group" aria-label="Forma de pagamento">${pedPayBtns()}</div><p class="hint" style="margin-top:4px">Se marcar "Fiado", o total da compra fica como a pagar; você quita depois em Compras ou Estoque.</p></div>
     <div id="ped-venc">${pedVencHtml()}</div>
-    <label class="check"><input type="checkbox" name="atualizar" checked> Usar estes custos como novo custo dos produtos</label>
+    <label class="check"><input type="checkbox" name="atualizar" ${PED.edit ? '' : 'checked'}> Usar estes custos como novo custo dos produtos</label>
     <p class="form-err" role="alert"></p>
-    <div class="dlg-actions"><button type="button" class="btn" data-act="fechar">Cancelar</button><button class="btn primary" type="submit">Finalizar compra</button></div>
+    <div class="dlg-actions"><button type="button" class="btn" data-act="fechar">Cancelar</button><button class="btn primary" type="submit">${PED.edit ? 'Salvar alterações' : 'Finalizar compra'}</button></div>
   </form>`;
 }
 function pedRefresh(){
@@ -790,6 +790,7 @@ function salvarPedidoCompra(f){
     if (!(it.qtd > 0)) return formErr(f, `Informe uma quantidade válida para ${it.nome}.`);
     if (isNaN(it.custo) || it.custo < 0) return formErr(f, `Informe um custo válido para ${it.nome}.`);
   }
+  if (PED.edit) return salvarEdicaoCompra(f);
   const d = Object.fromEntries(new FormData(f));
   const fornecedor = (d.fornecedor || '').trim();
   const dataVal = d.data ? (d.data.length === 16 ? d.data + ':00' : d.data) : nowStr();
@@ -978,7 +979,7 @@ function tblCompras(){
     return `<div class="card" style="padding:14px;margin-bottom:12px">
       <div class="toolbar" style="justify-content:space-between;margin:0 0 10px;flex-wrap:wrap">
         <div><b>${fmtData(g.data)}</b><span class="sub" style="margin-left:6px">${fmtHora(g.data)}</span>${g.fornecedor ? ` · ${esc(g.fornecedor)}` : ''}${g.itens.length > 1 ? ` · ${g.itens.length} produtos` : ''}</div>
-        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${statusChip}${vencChip}<b>${brl(g.total)}</b><span class="hint">Lucro estimado: <b class="${lucroGrupo < 0 ? 'neg' : 'pos'}">${brl(lucroGrupo)}</b></span>${!g.pago ? `<button class="btn small primary" data-act="pagar-compra" data-id="${repId}">Marcar pago</button>` : ''}</div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${statusChip}${vencChip}<b>${brl(g.total)}</b><span class="hint">Lucro estimado: <b class="${lucroGrupo < 0 ? 'neg' : 'pos'}">${brl(lucroGrupo)}</b></span>${!g.pago ? `<button class="btn small primary" data-act="pagar-compra" data-id="${repId}">Marcar pago</button>` : ''}<button class="btn small primary" data-act="editar-compra" data-id="${repId}">Adicionar ou tirar produtos</button></div>
       </div>
       <div class="scroll"><table class="tbl"><thead><tr><th>Produto</th><th class="r">Quantidade</th><th class="r">Custo unitário</th><th class="r">Total</th><th class="r">Lucro estimado</th><th></th></tr></thead><tbody>${itensHtml}</tbody></table></div>
     </div>`;
@@ -2245,6 +2246,60 @@ Object.assign(ACTS, {
   'rk-ord': d => { ui.rkOrd = d.v; render(); },
   'rk-pdf': () => pdfRanking()
 });
+
+/* ---------- EDITAR COMPRA INTEIRA ---------- */
+function abrirEditarCompra(id){
+  const e = S.entradas.find(x => x.id === id); if (!e) return;
+  const l = e.pedidoId ? S.entradas.filter(x => x.tipo === 'compra' && x.pedidoId === e.pedidoId) : [e];
+  const rep = l.find(x => x.pagamentos && x.pagamentos.length) || l[0];
+  PED = {edit:{ids:l.map(x => x.id), pedidoId:e.pedidoId || null, rep:clone(rep)},
+    itens:l.map(x => ({eid:x.id, pid:x.pid, nome:x.nome, qtd:x.qtd, custo:x.custo})),
+    fornecedor:rep.fornecedor || '', pagto:rep.pago === false ? 'Fiado' : (rep.pagto || 'Dinheiro'), vencimento:rep.vencimento || '', data:rep.data};
+  modal(pedidoModalHtml());
+}
+function salvarEdicaoCompra(f){
+  const d = Object.fromEntries(new FormData(f)), ed = PED.edit, ant = ed.rep;
+  const antigos = S.entradas.filter(x => ed.ids.includes(x.id));
+  if (!antigos.length){ PED = null; fechar(); return toast('Esta compra já foi excluída.', 'erro'); }
+  const delta = new Map();
+  antigos.forEach(x => delta.set(x.pid, (delta.get(x.pid) || 0) - x.qtd));
+  PED.itens.forEach(x => delta.set(x.pid, (delta.get(x.pid) || 0) + x.qtd));
+  for (const [pid, q] of delta){ const p = prod(pid); if (p && p.estoque + q < 0) return formErr(f, `Não dá para tirar tanto de ${pn(p)}: já foi vendido e o estoque ficaria negativo.`); }
+
+  const data = d.data ? (d.data.length === 16 ? d.data + ':00' : d.data) : ant.data;
+  const pagto = PED.pagto || 'Dinheiro', total = r2(pedCalc());
+  let pagamentos = ant.pagamentos ? clone(ant.pagamentos) : [], pago = pagto !== 'Fiado', pagoEm = ant.pagoEm;
+  const jaPago = r2(sum(pagamentos, p => p.valor));
+  if (pago){ if (Math.abs(jaPago - total) > 0.009) pagamentos = []; if (!pagoEm) pagoEm = data; }
+  else {
+    if (ant.pago !== false) pagamentos = [];
+    const soma = r2(sum(pagamentos, p => p.valor));
+    pago = soma > 0 && soma >= total - 0.009;
+    pagoEm = pago ? pagamentos[pagamentos.length - 1].data : undefined;
+  }
+  const pedidoId = ed.pedidoId || (PED.itens.length > 1 ? uid() : null);
+  const novos = PED.itens.map((it, i) => {
+    const p = prod(it.pid), velho = antigos.find(x => x.id === it.eid);
+    const e = {...(velho || {}), id:velho ? velho.id : uid(), data, pid:it.pid, nome:velho ? velho.nome : (p ? pn(p) : it.nome), tipo:'compra', qtd:it.qtd, custo:r2(it.custo),
+      fornecedor:(d.fornecedor || '').trim(), motivo:'', pagto, pago, vencimento:pago ? '' : (d.vencimento || ''), pedidoId};
+    delete e.pagamentos; delete e.pagoEm;
+    if (pagoEm) e.pagoEm = pagoEm;
+    if (i === 0 && pagamentos.length) e.pagamentos = pagamentos;
+    return e;
+  });
+
+  for (const [pid, q] of delta){ const p = prod(pid); if (p) p.estoque += q; }
+  if (d.atualizar) novos.forEach(e => { const p = prod(e.pid); if (p) p.custo = e.custo; });
+  ed.ids.forEach(x => removerCaixaEntry(caixaPorOrigem('compra', x)));
+  if (ed.pedidoId) removerCaixaEntry(caixaPorOrigem('pedido', ed.pedidoId));
+  const buckets = new Set([...antigos, ...novos].map(bucketOf));
+  S.entradas = [...S.entradas.filter(x => !ed.ids.includes(x.id)), ...novos];
+  buckets.forEach(b => persist('entradas', b));
+  persist('produtos');
+  if (pedidoId) sincCaixaPedido(pedidoId); else sincCaixaCompra(novos[0]);
+  PED = null; fechar(); toast('Compra atualizada.'); render();
+}
+Object.assign(ACTS, { 'editar-compra': d => abrirEditarCompra(d.id) });
 
 /* ---------- importar ---------- */
 async function importarDados(file){
