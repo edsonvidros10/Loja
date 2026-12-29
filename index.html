@@ -106,6 +106,17 @@ select{appearance:auto}
 .tbl th{text-align:left;font-weight:600;font-size:.84rem;color:var(--muted);padding:8px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
 .tbl td{padding:11px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
 .tbl tr:last-child td{border-bottom:0}
+.sec{margin:6px 0 10px}
+.quadros{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:22px}
+.quadros.tres{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.quadro{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:16px;text-align:left;display:flex;flex-direction:column;gap:4px;font:inherit}
+.quadro>span{font-weight:600;font-size:1.05rem}.quadro>b{font-size:1.75rem;line-height:1.15}.quadro>small{color:var(--muted)}
+.saldo{margin-bottom:18px;display:flex;flex-direction:column;gap:6px}.saldo>b{font-size:2.6rem;line-height:1.1}
+.formas{display:flex;flex-wrap:wrap;gap:8px 28px;margin-top:6px}.formas span{display:block;color:var(--muted);font-size:.9rem}
+.mov{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.mov span{display:block;color:var(--muted);font-size:.9rem}.mov-d{display:flex;align-items:center;gap:12px;white-space:nowrap}
+.dia{margin-bottom:6px}
+.quadro>b.pos,.saldo>b.pos,.mov-d b.pos{color:var(--profit)}.quadro>b.neg,.saldo>b.neg,.mov-d b.neg,.formas b.neg{color:var(--danger)}
 .tbl td:last-child:has(button){position:sticky;right:0;background:var(--surface);box-shadow:-8px 0 8px -8px rgba(0,0,0,.25);white-space:nowrap}
 .tbl .r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tbl .sub{display:block;color:var(--muted);font-size:.86rem}
@@ -342,7 +353,7 @@ const S = {clientes:[], produtos:[], vendas:[], entradas:[], caixa:[]};
 const P = {db:null, downloads:null, assets:null, sample:null};
 const ui = {tab:'painel', loading:true, periodo:'mes', busca:'', catPdv:'', cart:[], clienteId:'', desconto:0, pagto:'Dinheiro', vencimento:'', split:{},
             qProd:'', qCli:'', qVend:'', perVend:'mes', stVend:'todas', voltarPdv:false, qCompra:'', perCompra:'tudo', cpDe:'', cpAte:'',
-            stCli:'todas', perCaixa:'mes', tipoCaixa:'', catCaixa:'', qCaixa:'', fvDe:'', fvAte:'', fvCli:'', fvProd:'', fvPag:'', relCliente:'', relSituacao:'todas', agrupCompra:'produto', rkPer:'tudo', rkDe:'', rkAte:'', rkCats:[], rkVer:'produtos', rkOrd:'qtd'};
+            stCli:'todas', perCaixa:'mes', tipoCaixa:'', catCaixa:'', qCaixa:'', fvDe:'', fvAte:'', fvCli:'', fvProd:'', fvPag:'', relCliente:'', relSituacao:'todas', agrupCompra:'produto', rkPer:'tudo', rkTipo:'mensal', rkDia:'', rkMes:'', rkAno:'', rkDe:'', rkAte:'', rkCats:[], rkVer:'produtos', rkOrd:'qtd'};
 let saveChain = Promise.resolve();
 let dirty = false;
 const FOTOS = window.FOTOS = {};
@@ -471,34 +482,28 @@ function graficoDias(){
   <div class="labels" style="grid-template-columns:repeat(${n},1fr)">${dados.map((x, i) => `<span>${i % passo === 0 ? x.k.slice(8, 10) : ''}</span>`).join('')}</div>
   <div class="legend"><span><i style="background:var(--profit)"></i>Lucro</span><span><i style="background:var(--cost)"></i>Custo dos produtos</span></div>`;
 }
+function aPagar(){
+  const g = new Map();
+  S.entradas.filter(e => e.tipo === 'compra').forEach(e => { const k = e.pedidoId || e.id; (g.get(k) || g.set(k, []).get(k)).push(e); });
+  return r2(sum([...g.values()].filter(l => l.some(e => e.pago === false)), l => saldoCompra([...l].sort((a, b) => (b.pagamentos ? 1 : 0) - (a.pagamentos ? 1 : 0)))));
+}
+const segBtns = (act, atual, ops) => `<div class="seg" style="margin-bottom:14px">${ops.map(([k, t]) => `<button data-act="${act}" data-v="${k}" aria-pressed="${atual === k}">${t}</button>`).join('')}</div>`;
+const quadro = (rotulo, valor, explica, cor = '', ir = '') => `<${ir ? `button data-act="tab" data-tab="${ir}"` : 'div'} class="quadro"><span>${rotulo}</span><b class="${cor}">${valor}</b><small>${explica}</small></${ir ? 'button' : 'div'}>`;
 function viewPainel(){
-  const seg = `<div class="seg" role="group" aria-label="Período">${Object.entries(PERIODOS).map(([k, l]) => `<button data-act="periodo" data-p="${k}" aria-pressed="${ui.periodo === k}">${l}</button>`).join('')}</div>`;
-  const head = `<header class="ph"><h1>Painel</h1>${seg}</header>`;
+  const head = `<header class="ph"><h1>Painel</h1></header>`;
   if (!S.produtos.length) return head + emptyProdutos();
-  const vs = vendasNo(ui.periodo);
-  const fat = sum(vs, v => v.total), custo = sum(vs, v => v.custoTotal), lucro = fat - custo;
-  const margem = fat ? lucro / fat * 100 : 0;
+  const vs = vendasNo(ui.periodo), fat = sum(vs, v => v.total), lucro = fat - sum(vs, v => v.custoTotal);
   const receber = sum(S.vendas.filter(v => !v.cancelada && !v.pago), v => saldoVenda(v));
-  const nReceber = S.vendas.filter(v => !v.cancelada && !v.pago).length;
-  const vsVista = vs.filter(v => v.pagto !== 'Fiado'), vsFiado = vs.filter(v => v.pagto === 'Fiado');
-  const totalVista = sum(vsVista, v => v.total), totalFiadoPeriodo = sum(vsFiado, v => v.total);
-  const hero = fat > 0 ? `<section class="hero"><div><p class="hero-label">Lucro · ${PERIODOS[ui.periodo].toLowerCase()}</p><p class="hero-num">${brl(lucro)}</p><p class="hero-sub">Cada R$ 100 vendidos deixam ${brl(margem).replace(/\s/g, ' ')} de lucro.</p></div>
-    <div class="split" role="img" aria-label="Custo ${pct(100 - margem)}, lucro ${pct(margem)}"><span class="c" style="flex:${Math.max(0, 100 - margem)}">Custo ${pct(100 - margem)}</span><span class="l" style="flex:${Math.max(0, margem)}">Lucro ${pct(margem)}</span></div></section>`
-    : `<section class="hero"><div><p class="hero-label">Lucro · ${PERIODOS[ui.periodo].toLowerCase()}</p><p class="hero-num">${brl(0)}</p><p class="hero-sub">Nenhuma venda neste período.</p></div><div><button class="btn primary" data-act="tab" data-tab="vender">Fazer uma venda</button></div></section>`;
-  const kpis = `<div class="kpis">
-    <div class="kpi"><span>Vendas feitas</span><b>${nf(vs.length)}</b><small>Ticket médio ${brl(vs.length ? fat / vs.length : 0)}</small></div>
-    <div class="kpi"><span>Vendas à vista</span><b>${brl(totalVista)}</b><small>${nf(vsVista.length)} ${vsVista.length === 1 ? 'venda' : 'vendas'}</small></div>
-    <div class="kpi"><span>Vendas fiado</span><b>${brl(totalFiadoPeriodo)}</b><small>${nf(vsFiado.length)} ${vsFiado.length === 1 ? 'venda' : 'vendas'}</small></div>
-    <div class="kpi"><span>Lucro</span><b class="${lucro >= 0 ? 'pos' : 'neg'}">${brl(lucro)}</b><small>Margem ${pct(margem)}</small></div>
-    <div class="kpi"><span>Faturamento</span><b>${brl(fat)}</b></div>
-    <div class="kpi"><span>Custo dos produtos</span><b>${brl(custo)}</b></div>
-    <button class="kpi" data-act="ver-fiado"><span>A receber (fiado)</span><b>${brl(receber)}</b><small>${nReceber} ${nReceber === 1 ? 'venda' : 'vendas'} em aberto</small></button></div>`;
-  const rank = porProduto(vs).slice(0, 8);
-  const tabela = rank.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>Produto</th><th class="r">Vendidos</th><th class="r">Faturamento</th><th class="r">Lucro</th><th class="r">Margem</th></tr></thead><tbody>${rank.map(r => `<tr><td>${esc(r.nome)}</td><td class="r">${nf(r.qtd)}</td><td class="r">${brl(r.fat)}</td><td class="r ${r.lucro >= 0 ? 'pos' : 'neg'}">${brl(r.lucro)}</td><td class="r">${pct(r.fat ? r.lucro / r.fat * 100 : 0)}</td></tr>`).join('')}</tbody></table></div><p class="hint" style="margin-top:8px">Lucro por produto, antes de descontos dados na venda.</p>` : '<p class="empty-inline">As vendas do período vão aparecer aqui, do produto que mais dá lucro para o que menos dá.</p>';
-  const baixos = S.produtos.filter(p => p.estoque <= p.minimo).sort((a, b) => a.estoque - b.estoque).slice(0, 8);
-  const repor = baixos.length ? `<div class="replace-list">${baixos.map(p => `<div class="rep"><div><b>${esc(pn(p))}</b><span>${p.estoque <= 0 ? 'Sem estoque' : nf(p.estoque) + ' em estoque'} (mínimo ${nf(p.minimo)})</span></div><button class="btn small" data-act="entrada" data-pid="${p.id}">Repor</button></div>`).join('')}</div>` : '<p class="empty-inline">Nenhum produto abaixo do estoque mínimo.</p>';
-  return head + hero + kpis + `<section class="card"><h2>Vendas por dia</h2>${graficoDias()}</section>
-    <div class="cols"><section class="card"><h2>Produtos que mais dão lucro</h2>${tabela}</section><section class="card"><h2>Precisa repor</h2>${repor}</section></div>`;
+  const saldo = saldoCaixa(), pagar = aPagar();
+  const devedores = S.clientes.map(c => ({c, dev:r2(sum(S.vendas.filter(v => v.clienteId === c.id && !v.cancelada && !v.pago), v => saldoVenda(v)))})).filter(x => x.dev > 0).sort((a, b) => b.dev - a.dev);
+  const baixos = S.produtos.filter(p => p.estoque <= p.minimo).sort((a, b) => a.estoque - b.estoque);
+  const linha = (titulo, sub, direita, botao) => `<div class="mov"><div><b>${esc(titulo)}</b><span>${sub}</span></div><div class="mov-d">${direita}${botao}</div></div>`;
+  return head
+    + `<h2 class="sec">Vendas</h2>` + segBtns('per-painel', ui.periodo, Object.entries(PERIODOS))
+    + `<div class="quadros">${quadro('Você vendeu', brl(fat), `${nf(vs.length)} ${vs.length === 1 ? 'venda' : 'vendas'} (inclui fiado)`)}${quadro('Seu lucro', brl(lucro), 'O que sobra depois de tirar o custo das bebidas', lucro >= 0 ? 'pos' : 'neg')}</div>`
+    + `<h2 class="sec">Seu dinheiro hoje</h2><div class="quadros tres">${quadro('Tem no caixa', brl(saldo), 'Toque para ver o caixa', saldo >= 0 ? 'pos' : 'neg', 'caixa')}${quadro('Clientes te devem', brl(receber), 'Fiado a receber', '', 'clientes')}${quadro('Você deve', brl(pagar), 'Compras ainda não pagas', pagar > 0 ? 'neg' : '', 'compras')}</div>`
+    + `<div class="cols2"><section class="card"><h2>Quem está devendo</h2>${devedores.length ? devedores.slice(0, 8).map(x => linha(x.c.nome, esc(x.c.obs || ''), `<b>${brl(x.dev)}</b>`, `<button class="btn small" data-act="ver-cliente" data-id="${x.c.id}">Abrir</button>`)).join('') : '<p class="empty-inline">Ninguém devendo.</p>'}${devedores.length > 8 ? `<p class="hint">E mais ${devedores.length - 8}. Veja em Clientes.</p>` : ''}</section>`
+    + `<section class="card"><h2>Acabando no estoque</h2>${baixos.length ? baixos.slice(0, 8).map(p => linha(pn(p), p.estoque <= 0 ? 'Acabou' : `Restam ${nf(p.estoque)}`, '', `<button class="btn small" data-act="entrada" data-pid="${p.id}">Repor</button>`)).join('') : '<p class="empty-inline">Estoque em dia.</p>'}${baixos.length > 8 ? `<p class="hint">E mais ${baixos.length - 8}. Veja em Estoque.</p>` : ''}</section></div>`;
 }
 
 /* ---------- VENDER ---------- */
@@ -1137,35 +1142,28 @@ function graficoCaixaCat(lp){
 }
 function tblCaixa(){
   const l = caixaFiltrado();
-  if (!l.length) return '<p class="empty-inline">Nenhuma movimentação encontrada com esses filtros.</p>';
-  return `<div class="card scroll" style="padding:6px"><table class="tbl"><thead><tr><th>Data</th><th>Tipo</th><th>Categoria</th><th>Descrição</th><th>Forma</th><th class="r">Valor</th><th></th></tr></thead><tbody>${l.map(x => {
-    const acao = x.origem
-      ? `<button class="btn small" data-act="${x.origem.tipo === 'venda' ? 'ver-venda' : 'ver-compra'}" data-id="${x.origem.refId}">${x.origem.tipo === 'venda' ? 'Ver venda' : 'Ver compra'}</button>`
+  if (!l.length) return '<p class="empty-inline">Nada entrou nem saiu neste período.</p>';
+  const dias = new Map();
+  l.forEach(x => { const d = x.data.slice(0, 10); (dias.get(d) || dias.set(d, []).get(d)).push(x); });
+  return [...dias].map(([d, itens]) => `<section class="card" style="margin-bottom:12px"><h3 class="dia">${d === ymd(new Date()) ? 'Hoje, ' : ''}${fmtData(d)}</h3>${itens.map(x => {
+    const ent = x.tipo === 'entrada';
+    const botao = x.origem
+      ? `<button class="btn small" data-act="${x.origem.tipo === 'venda' ? 'ver-venda' : 'ver-compra'}" data-id="${x.origem.refId}">Ver</button>`
       : `<button class="btn small" data-act="editar-caixa" data-id="${x.id}">Editar</button>`;
-    return `<tr><td>${fmtData(x.data)}<span class="sub">${fmtHora(x.data)}</span></td><td><span class="chip ${x.tipo === 'entrada' ? 'ok' : 'bad'}">${x.tipo === 'entrada' ? 'Entrada' : 'Saída'}</span></td><td>${esc(x.categoria)}</td><td>${esc(x.descricao)}</td><td>${esc(x.pagto || 'Dinheiro')}</td><td class="r ${x.tipo === 'entrada' ? 'pos' : 'neg'}">${x.tipo === 'entrada' ? '' : '− '}${brl(x.valor)}</td><td class="r">${acao}</td></tr>`;
-  }).join('')}</tbody></table></div>`;
+    return `<div class="mov"><div><b>${esc(x.descricao)}</b><span>${esc(x.categoria)} · ${esc(x.pagto || 'Dinheiro')} · ${fmtHora(x.data)}</span></div><div class="mov-d"><b class="${ent ? 'pos' : 'neg'}">${ent ? '+' : '−'} ${brl(x.valor)}</b>${botao}</div></div>`;
+  }).join('')}</section>`).join('');
 }
 function viewCaixa(){
-  const head = `<header class="ph"><h1>Caixa</h1><div class="ph-actions"><button class="btn primary" data-act="nova-saida">Nova saída</button><button class="btn" data-act="nova-entrada">Nova entrada</button></div></header>`;
-  if (!S.caixa.length) return head + `<div class="empty"><h2>Nenhuma movimentação de caixa ainda</h2><p>Vendas pagas e compras pagas entram aqui automaticamente. Use os botões acima para registrar outras saídas, como combustível, funcionário ou alimentação.</p></div>`;
-  const lp = caixaFiltrado();
-  const ent = sum(lp.filter(x => x.tipo === 'entrada'), x => x.valor), sai = sum(lp.filter(x => x.tipo === 'saida'), x => x.valor);
+  const head = `<header class="ph"><h1>Caixa</h1><div class="ph-actions"><button class="btn primary" data-act="nova-saida">Registrar gasto</button><button class="btn" data-act="nova-entrada">Registrar entrada</button></div></header>`;
+  if (!S.caixa.length) return head + `<div class="empty"><h2>Nada no caixa ainda</h2><p>Vendas pagas e compras pagas entram aqui sozinhas.</p></div>`;
+  const per = caixaDoPeriodo(), ent = sum(per.filter(x => x.tipo === 'entrada'), x => x.valor), sai = sum(per.filter(x => x.tipo === 'saida'), x => x.valor);
   const saldo = saldoCaixa();
-  const kpis = `<div class="kpis">
-    <div class="kpi"><span>Saldo em caixa</span><b class="${saldo >= 0 ? 'pos' : 'neg'}">${brl(saldo)}</b></div>
-    <div class="kpi"><span>Entradas no período</span><b class="pos">${brl(ent)}</b></div>
-    <div class="kpi"><span>Saídas no período</span><b class="neg">${brl(sai)}</b></div>
-    <div class="kpi"><span>Resultado no período</span><b class="${ent - sai >= 0 ? 'pos' : 'neg'}">${brl(ent - sai)}</b></div></div>`;
-  const saldosForma = saldosPorForma();
-  const kpisForma = `<div class="kpis" style="margin-top:10px">${saldosForma.map(x => `<div class="kpi"><span>Saldo — ${esc(x.forma)}</span><b class="${x.saldo >= 0 ? 'pos' : 'neg'}">${brl(x.saldo)}</b></div>`).join('')}</div>`;
-  const cats = [...new Set(S.caixa.map(x => x.categoria))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
-  const filtros = `<div class="fbox">
-    <div class="field"><label for="cx-per">Período</label><select id="cx-per" data-change="filtroCaixa" data-k="perCaixa">${Object.entries(PERIODOS).map(([k, l]) => `<option value="${k}" ${ui.perCaixa === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-    <div class="field"><label for="cx-tipo">Tipo</label><select id="cx-tipo" data-change="filtroCaixa" data-k="tipoCaixa"><option value="">Entradas e saídas</option><option value="entrada" ${ui.tipoCaixa === 'entrada' ? 'selected' : ''}>Só entradas</option><option value="saida" ${ui.tipoCaixa === 'saida' ? 'selected' : ''}>Só saídas</option></select></div>
-    <div class="field"><label for="cx-cat">Categoria</label><select id="cx-cat" data-change="filtroCaixa" data-k="catCaixa"><option value="">Todas as categorias</option>${cats.map(c => `<option value="${esc(c)}" ${ui.catCaixa === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
-  </div>
-  <div class="toolbar" style="margin:0"><input type="search" class="search" placeholder="Buscar por descrição ou categoria" value="${esc(ui.qCaixa)}" data-input="qCaixa" aria-label="Buscar no caixa"></div>`;
-  return head + kpis + kpisForma + `<p class="hint" style="margin:8px 0 18px">O saldo por forma de pagamento é debitado automaticamente nas compras pagas e creditado nas vendas recebidas; se faltar saldo, ele fica negativo até entrar mais dinheiro naquela forma.</p><section class="card" style="margin-bottom:18px"><h2>Entradas e saídas por categoria</h2>${graficoCaixaCat(lp)}</section>` + filtros + `<div id="lst-caixa" style="margin-top:14px">${tblCaixa()}</div>`;
+  return head
+    + `<section class="card saldo"><span>Tem no caixa agora</span><b class="${saldo >= 0 ? 'pos' : 'neg'}">${brl(saldo)}</b><div class="formas">${saldosPorForma().map(x => `<div><span>${esc(x.forma)}</span><b class="${x.saldo >= 0 ? '' : 'neg'}">${brl(x.saldo)}</b></div>`).join('')}</div>${saldo < 0 ? '<p class="hint">Está negativo porque, no app, saiu mais do que entrou. Se você já tinha dinheiro no caixa antes de começar, toque em "Registrar entrada" e lance esse valor.</p>' : ''}</section>`
+    + segBtns('per-caixa', ui.perCaixa, Object.entries(PERIODOS))
+    + `<div class="quadros tres">${quadro('Entrou', '+&nbsp;' + brl(ent), 'Vendas pagas e outras entradas', 'pos')}${quadro('Saiu', '−&nbsp;' + brl(sai), 'Compras e gastos', 'neg')}${quadro(ent - sai >= 0 ? 'Sobrou' : 'Faltou', brl(Math.abs(ent - sai)), 'Entrou menos saiu', ent - sai >= 0 ? 'pos' : 'neg')}</div>`
+    + segBtns('tipo-caixa', ui.tipoCaixa, [['', 'Tudo'], ['entrada', 'Só o que entrou'], ['saida', 'Só o que saiu']])
+    + `<div class="toolbar" style="margin:0 0 12px"><input type="search" class="search" placeholder="Procurar no caixa" value="${esc(ui.qCaixa)}" data-input="qCaixa" aria-label="Procurar no caixa"></div><div id="lst-caixa">${tblCaixa()}</div>`;
 }
 function formCaixaManual(tipo, id){
   const e = id ? S.caixa.find(x => x.id === id) : null;
@@ -2174,18 +2172,37 @@ document.addEventListener('input', ev => {
 document.addEventListener('focusin', ev => { const el = ev.target; if (el.matches && el.matches('input[inputmode=decimal]')) setTimeout(() => { try { el.select(); } catch (e) {} }, 0); });
 
 /* ---------- MAIS VENDIDOS ---------- */
+const RK_TIPO = {diario:'Diário', mensal:'Mensal', anual:'Anual', datas:'Escolher datas', tudo:'Tudo'};
+const rkDia = () => ui.rkDia || ymd(new Date());
+const rkMes = () => ui.rkMes || ymd(new Date()).slice(0, 7);
+const rkAno = () => ui.rkAno || ymd(new Date()).slice(0, 4);
+const nomeMes = k => new Date(k + '-15T12:00:00').toLocaleDateString('pt-BR', {month:'long', year:'numeric'});
+const rkValidas = () => S.vendas.filter(v => !v.cancelada);
 function rkVendas(){
-  if (ui.rkPer !== 'custom') return vendasNo(ui.rkPer);
+  const l = rkValidas();
+  if (ui.rkVer === 'datas' && ['diario','mensal','anual'].includes(ui.rkTipo)) return l;
+  if (ui.rkTipo === 'diario') return l.filter(v => v.data.slice(0, 10) === rkDia());
+  if (ui.rkTipo === 'mensal') return l.filter(v => v.data.slice(0, 7) === rkMes());
+  if (ui.rkTipo === 'anual') return l.filter(v => v.data.slice(0, 4) === rkAno());
+  if (ui.rkTipo === 'tudo') return l;
   const a = ui.rkDe || '0000-00-00', b = ui.rkAte || '9999-99-99';
-  return S.vendas.filter(v => !v.cancelada && v.data.slice(0, 10) >= a && v.data.slice(0, 10) <= b);
+  return l.filter(v => v.data.slice(0, 10) >= a && v.data.slice(0, 10) <= b);
 }
+/* como agrupar a visão por data */
+const rkCorte = () => ui.rkTipo === 'diario' ? 10 : ui.rkTipo === 'anual' ? 4 : 7;
+const rkNomeData = k => k.length === 10 ? fmtData(k) : k.length === 7 ? nomeMes(k) : k;
+const rkColData = () => ({10:'Dia', 7:'Mês', 4:'Ano'})[rkCorte()];
 function rkPeriodo(){
-  if (ui.rkPer === 'custom') return `de ${ui.rkDe ? fmtData(ui.rkDe) : 'o início'} até ${ui.rkAte ? fmtData(ui.rkAte) : 'hoje'}`;
-  if (ui.rkPer === 'tudo'){ const d = rkVendas().map(v => v.data).sort(); return d.length ? `de ${fmtData(d[0])} até ${fmtData(d[d.length - 1])}` : 'Tudo'; }
-  const [a, b] = range(ui.rkPer); return a === b ? fmtData(a) : `de ${fmtData(a)} até ${fmtData(b)}`;
+  const t = ui.rkTipo;
+  if (ui.rkVer === 'datas' && ['diario','mensal','anual'].includes(t)) return 'todo o histórico, ' + {diario:'dia a dia', mensal:'mês a mês', anual:'ano a ano'}[t];
+  if (t === 'diario') return fmtData(rkDia());
+  if (t === 'mensal') return nomeMes(rkMes());
+  if (t === 'anual') return 'ano de ' + rkAno();
+  if (t === 'datas') return `de ${ui.rkDe ? fmtData(ui.rkDe) : 'o início'} até ${ui.rkAte ? fmtData(ui.rkAte) : 'hoje'}`;
+  const d = rkValidas().map(v => v.data).sort(); return d.length ? `de ${fmtData(d[0])} até ${fmtData(d[d.length - 1])}` : 'tudo';
 }
 function ranking(){
-  const prods = new Map(), clientes = new Map(), cats = new Map();
+  const prods = new Map(), clientes = new Map(), cats = new Map(), datas = new Map();
   const soma = (m, k, nome, q, f, l) => { const o = m.get(k) || {nome, qtd:0, fat:0, lucro:0, itens:new Map()}; o.qtd += q; o.fat += f; o.lucro += l; m.set(k, o); return o; };
   rkVendas().forEach(v => {
     const sub = sum(v.itens, i => i.preco * i.qtd), fator = sub ? v.total / sub : 1;
@@ -2197,39 +2214,50 @@ function ranking(){
       const c = soma(clientes, v.clienteId || '', v.clienteNome || 'Consumidor final', i.qtd, fat, lucro);
       c.itens.set(i.nome, (c.itens.get(i.nome) || 0) + i.qtd);
       soma(cats, cat, cat, i.qtd, fat, lucro);
+      const k = v.data.slice(0, rkCorte()); soma(datas, k, rkNomeData(k), i.qtd, fat, lucro).k = k;
     });
   });
   const ordem = m => [...m.values()].sort((a, b) => b[ui.rkOrd] - a[ui.rkOrd]);
-  return {produtos:ordem(prods), clientes:ordem(clientes), categorias:ordem(cats)};
+  return {produtos:ordem(prods), clientes:ordem(clientes), categorias:ordem(cats), datas:[...datas.values()].sort((a, b) => b.k.localeCompare(a.k))};
 }
-const RK_VER = {produtos:'Produto', clientes:'Cliente', categorias:'Categoria'};
+const RK_VER = {produtos:'Produto', clientes:'Cliente', categorias:'Categoria', datas:'Data'};
+const rkCol = () => ui.rkVer === 'datas' ? rkColData() : RK_VER[ui.rkVer];
 const comprou = o => [...o.itens].sort((a, b) => b[1] - a[1]).map(([n, q]) => `${q}x ${n}`).join(', ');
 const rkFiltro = () => `Período: ${rkPeriodo()} · ${ui.rkCats.length ? ui.rkCats.join(', ') : 'Todas as categorias'}`;
+function rkEscolha(){
+  const campo = (id, rot, corpo) => `<div class="field" style="max-width:280px"><label for="${id}">${rot}</label>${corpo}</div>`;
+  const lista = (id, k, atual, n, nome) => `<select id="${id}" data-change="filtroRel" data-k="${k}">${[...new Set([atual, ...rkValidas().map(v => v.data.slice(0, n))])].sort().reverse().map(x => `<option value="${x}" ${x === atual ? 'selected' : ''}>${nome(x)}</option>`).join('')}</select>`;
+  const data = (id, k, v) => `<input type="date" id="${id}" data-change="filtroRel" data-k="${k}" value="${esc(v)}">`;
+  if (ui.rkTipo === 'diario') return campo('rk-dia', 'Qual dia', data('rk-dia', 'rkDia', rkDia()));
+  if (ui.rkTipo === 'mensal') return campo('rk-mes', 'Qual mês', lista('rk-mes', 'rkMes', rkMes(), 7, nomeMes));
+  if (ui.rkTipo === 'anual') return campo('rk-ano', 'Qual ano', lista('rk-ano', 'rkAno', rkAno(), 4, x => x));
+  if (ui.rkTipo === 'datas') return `<div class="fbox">${campo('rk-de', 'Data inicial', data('rk-de', 'rkDe', ui.rkDe))}${campo('rk-ate', 'Data final', data('rk-ate', 'rkAte', ui.rkAte))}</div>`;
+  return '';
+}
 function viewRanking(){
   const r = ranking(), l = r[ui.rkVer], tot = r.categorias;
   const botoes = (act, atual, ops) => `<div class="seg">${ops.map(([k, t]) => `<button data-act="${act}" data-v="${k}" aria-pressed="${atual === k}">${t}</button>`).join('')}</div>`;
-  const tabela = l.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>${RK_VER[ui.rkVer]}</th><th class="r">Unidades</th><th class="r">Vendeu</th><th class="r">Lucro</th></tr></thead><tbody>${l.map((o, i) => `<tr><td><b>${i + 1}º ${esc(o.nome)}</b>${ui.rkVer === 'produtos' ? `<span class="sub">${esc(o.cat)}</span>` : ui.rkVer === 'clientes' ? `<span class="sub">${esc(comprou(o))}</span>` : ''}</td><td class="r">${nf(o.qtd)}</td><td class="r">${brl(o.fat)}</td><td class="r ${o.lucro >= 0 ? 'pos' : 'neg'}">${brl(o.lucro)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty-inline">Nenhuma venda com esse filtro.</p>';
-  return `<section class="card" style="margin-bottom:18px"><h2>Mais vendidos</h2>
-  <div class="fbox" style="margin-bottom:8px"><div class="field"><label for="rk-per">Período</label><select id="rk-per" data-change="rkPer">${Object.entries({...PERIODOS, custom:'Escolher datas'}).map(([k, t]) => `<option value="${k}" ${ui.rkPer === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
-  <div class="field"><label for="rk-de">Data inicial</label><input type="date" id="rk-de" data-change="rkData" data-k="rkDe" value="${esc(ui.rkDe)}"></div>
-  <div class="field"><label for="rk-ate">Data final</label><input type="date" id="rk-ate" data-change="rkData" data-k="rkAte" value="${esc(ui.rkAte)}"></div></div>
+  const tabela = l.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>${rkCol()}</th><th class="r">Unidades</th><th class="r">Vendeu</th><th class="r">Lucro</th></tr></thead><tbody>${l.map((o, i) => `<tr><td><b>${ui.rkVer === 'datas' ? '' : i + 1 + 'º '}${esc(o.nome)}</b>${ui.rkVer === 'produtos' ? `<span class="sub">${esc(o.cat)}</span>` : ui.rkVer === 'clientes' ? `<span class="sub">${esc(comprou(o))}</span>` : ''}</td><td class="r">${nf(o.qtd)}</td><td class="r">${brl(o.fat)}</td><td class="r ${o.lucro >= 0 ? 'pos' : 'neg'}">${brl(o.lucro)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty-inline">Nenhuma venda com esse filtro.</p>';
+  return `<section class="card" style="margin-bottom:18px"><h2>Relatório de vendas</h2>
+  <div style="margin-bottom:12px">${botoes('rk-tipo', ui.rkTipo, Object.entries(RK_TIPO))}</div>
+  ${rkEscolha()}
   <p style="margin-bottom:12px"><b>Período: ${rkPeriodo()}</b></p>
   <p class="hint">Marque uma ou várias categorias:</p>
   <div class="cats"><button data-act="rk-cat" data-v="" aria-pressed="${!ui.rkCats.length}">Todas</button>${Object.keys(CATS).map(c => `<button data-act="rk-cat" data-v="${c}" aria-pressed="${ui.rkCats.includes(c)}">${ui.rkCats.includes(c) ? '✓ ' : ''}${c}</button>`).join('')}</div>
-  <div class="toolbar">${botoes('rk-ver', ui.rkVer, [['produtos','Por produto'],['clientes','Por cliente'],['categorias','Por categoria']])}${botoes('rk-ord', ui.rkOrd, [['qtd','Mais unidades'],['lucro','Mais lucro']])}</div>
+  <div class="toolbar">${botoes('rk-ver', ui.rkVer, [['produtos','Por produto'],['clientes','Por cliente'],['categorias','Por categoria'],['datas', {10:'Dia a dia', 7:'Mês a mês', 4:'Ano a ano'}[rkCorte()]]])}${ui.rkVer === 'datas' ? '' : botoes('rk-ord', ui.rkOrd, [['qtd','Mais unidades'],['lucro','Mais lucro']])}</div>
   <div class="kpis"><div class="kpi"><span>Unidades</span><b>${nf(sum(tot, o => o.qtd))}</b></div><div class="kpi"><span>Vendeu</span><b>${brl(sum(tot, o => o.fat))}</b></div><div class="kpi"><span>Lucro</span><b class="pos">${brl(sum(tot, o => o.lucro))}</b></div></div>
   ${tabela}<p class="hint" style="margin-top:8px">Inclui vendas no fiado. Vendas canceladas ficam de fora.</p>${l.length ? '<button class="btn small" data-act="rk-pdf" style="margin-top:10px">Baixar PDF</button>' : ''}</section>`;
 }
 function pdfRanking(){
-  const l = ranking()[ui.rkVer], titulo = 'Mais vendidos por ' + RK_VER[ui.rkVer].toLowerCase();
-  const rows = l.map((o, i) => [`${i + 1}º ${o.nome}`, nf(o.qtd), brl(o.fat), brl(o.lucro)]);
+  const l = ranking()[ui.rkVer], titulo = 'Vendas por ' + rkCol().toLowerCase();
+  const rows = l.map((o, i) => [(ui.rkVer === 'datas' ? '' : `${i + 1}º `) + o.nome, nf(o.qtd), brl(o.fat), brl(o.lucro)]);
   const total = `Total: ${nf(sum(l, o => o.qtd))} unidades · Vendeu ${brl(sum(l, o => o.fat))} · Lucro ${brl(sum(l, o => o.lucro))}`;
-  previewReport({title:titulo, meta:[rkFiltro()], columns:[{label:RK_VER[ui.rkVer]}, {label:'Unidades', align:'r'}, {label:'Vendeu', align:'r'}, {label:'Lucro', align:'r'}], rows, totalsHtml:esc(total), filename:`mais-vendidos-${ymd(new Date())}.pdf`,
+  previewReport({title:titulo, meta:[rkFiltro()], columns:[{label:rkCol()}, {label:'Unidades', align:'r'}, {label:'Vendeu', align:'r'}, {label:'Lucro', align:'r'}], rows, totalsHtml:esc(total), filename:`vendas-${ymd(new Date())}.pdf`,
     build(){
       const doc = new (getJsPDF())({unit:'pt', format:'a4'}); let y = 54;
       doc.setFontSize(16); doc.text(titulo, 40, y); y += 18; doc.setFontSize(10); doc.text(rkFiltro(), 40, y); y += 24;
       const linha = c => { if (y > 790){ doc.addPage(); y = 54; } doc.text(c[0].slice(0, 46), 40, y); doc.text(c[1], 370, y, {align:'right'}); doc.text(c[2], 460, y, {align:'right'}); doc.text(c[3], 555, y, {align:'right'}); y += 16; };
-      linha([RK_VER[ui.rkVer], 'Unidades', 'Vendeu', 'Lucro']); rows.forEach(linha); y += 8; doc.text(total, 40, y);
+      linha([rkCol(), 'Unidades', 'Vendeu', 'Lucro']); rows.forEach(linha); y += 8; doc.text(total, 40, y);
       return doc;
     }});
 }
@@ -2243,6 +2271,7 @@ Object.assign(CHANGES, {
 Object.assign(ACTS, {
   'rk-cat': d => { ui.rkCats = !d.v ? [] : ui.rkCats.includes(d.v) ? ui.rkCats.filter(c => c !== d.v) : [...ui.rkCats, d.v]; render(); },
   'rk-ver': d => { ui.rkVer = d.v; render(); },
+  'rk-tipo': d => { ui.rkTipo = d.v; render(); },
   'rk-ord': d => { ui.rkOrd = d.v; render(); },
   'rk-pdf': () => pdfRanking()
 });
@@ -2301,6 +2330,11 @@ function salvarEdicaoCompra(f){
 }
 Object.assign(ACTS, { 'editar-compra': d => abrirEditarCompra(d.id) });
 
+Object.assign(ACTS, {
+  'per-painel': d => { ui.periodo = d.v; render(); },
+  'per-caixa': d => { ui.perCaixa = d.v; render(); },
+  'tipo-caixa': d => { ui.tipoCaixa = d.v; render(); }
+});
 /* ---------- importar ---------- */
 async function importarDados(file){
   if (ui.loading) return toast('Aguarde os dados carregarem.', 'erro');
