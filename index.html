@@ -738,17 +738,17 @@ function abrirPedidoCompra(pid){
   if (pid){ const p = prod(pid); if (p) PED.itens.push({pid:p.id, nome:pn(p), qtd:1, custo:p.custo}); }
   modal(pedidoModalHtml());
 }
-function pedCalc(){ return r2(sum(PED.itens, i => i.qtd * i.custo)); }
+function pedCalc(){ return r2(pedBruto() - pedDesc()); }
 function pedItemPrecoVenda(it){ const p = prod(it.pid); return p ? p.preco : 0; }
 function pedItemLucro(it){ return r2((pedItemPrecoVenda(it) - it.custo) * it.qtd); }
-function pedLucroCalc(){ return r2(sum(PED.itens, it => pedItemLucro(it))); }
+function pedLucroCalc(){ return r2(sum(PED.itens, it => pedItemLucro(it)) + pedDesc()); }
 function pedItensHtml(){
   if (!PED.itens.length) return '<p class="empty-inline">Nenhum produto adicionado ainda. Escolha um produto abaixo.</p>';
   return PED.itens.map((it, idx) => { const lucro = pedItemLucro(it); return `<div class="line ev-line"><div class="l-info"><b>${esc(it.nome)}</b><span>R$ <input type="text" class="mini-preco" inputmode="decimal" data-change="ped-custo" data-idx="${idx}" value="${din(it.custo)}" aria-label="Custo de ${esc(it.nome)}"> cada</span><span class="hint" style="display:block">Venda: ${brl(pedItemPrecoVenda(it))} cada · Lucro estimado: <b class="${lucro < 0 ? 'neg' : 'pos'}">${brl(lucro)}</b></span></div><div class="step"><button type="button" data-act="ped-menos" data-idx="${idx}" aria-label="Diminuir quantidade">−</button><input class="q" data-change="ped-qtd" data-idx="${idx}" inputmode="numeric" value="${it.qtd}" aria-label="Quantidade de ${esc(it.nome)}"><button type="button" data-act="ped-mais" data-idx="${idx}" aria-label="Aumentar quantidade">+</button></div><div class="l-sub">${brl(it.qtd * it.custo)}</div><button type="button" class="btn small danger" data-act="ped-remover" data-idx="${idx}" aria-label="Remover ${esc(it.nome)}">✕</button></div>`; }).join('');
 }
 function pedTotalHtml(){
   const lucro = pedLucroCalc();
-  return `<div class="tot-big"><span>Total da compra</span><b>${brl(pedCalc())}</b></div><div class="tot-big" style="margin-top:-6px"><span>Lucro estimado na revenda</span><b class="${lucro < 0 ? 'neg' : 'pos'}">${brl(lucro)}</b></div>`;
+  return `${pedDesc() ? `<div class="tot-row"><span>Produtos ${brl(pedBruto())} · Desconto</span><b>− ${brl(pedDesc())}</b></div>` : ''}<div class="tot-big"><span>Total da compra</span><b>${brl(pedCalc())}</b></div><div class="tot-big" style="margin-top:-6px"><span>Lucro estimado na revenda</span><b class="${lucro < 0 ? 'neg' : 'pos'}">${brl(lucro)}</b></div>`;
 }
 const pedPayBtns = () => PAGTO.map(x => `<button type="button" data-act="ped-pay" data-v="${x}" aria-pressed="${PED.pagto === x}">${x}</button>`).join('');
 function pedVencHtml(){
@@ -765,6 +765,7 @@ function pedidoModalHtml(){
     <div class="field"><span class="lbl">Produtos da compra</span><div id="ped-itens">${pedItensHtml()}</div>
       <div style="margin-top:8px"><select id="ped-add" data-change="ped-add" aria-label="Adicionar produto"><option value="">+ Adicionar produto…</option>${l.map(p => `<option value="${p.id}">${esc(pn(p))}</option>`).join('')}</select></div>
     </div>
+    <div class="field"><label for="ped-desc">Desconto na compra (R$, opcional)</label><input type="text" id="ped-desc" name="desconto" inputmode="decimal" placeholder="0,00" value="${PED.desconto ? din(PED.desconto) : ''}"></div>
     <div id="ped-totals">${pedTotalHtml()}</div>
     <div class="field"><span class="lbl">Forma de pagamento</span><div class="paybtns" id="ped-pay-opts" role="group" aria-label="Forma de pagamento">${pedPayBtns()}</div><p class="hint" style="margin-top:4px">Se marcar "Fiado", o total da compra fica como a pagar; você quita depois em Compras ou Estoque.</p></div>
     <div id="ped-venc">${pedVencHtml()}</div>
@@ -808,6 +809,7 @@ function salvarPedidoCompra(f){
     const p = prod(it.pid);
     if (p){ p.estoque += it.qtd; if (d.atualizar) p.custo = r2(it.custo); }
     const e = {id:uid(), data:dataVal, pid:it.pid, nome:p ? pn(p) : it.nome, tipo:'compra', qtd:it.qtd, custo:r2(it.custo), fornecedor, motivo:'', pagto, pago, vencimento, pedidoId};
+    aplicarDesconto(e, it); if (p && d.atualizar) p.custo = r2(e.custo);
     S.entradas.push(e); buckets.add(bucketOf(e)); ultima = e;
   });
   buckets.forEach(b => persist('entradas', b));
@@ -870,7 +872,7 @@ function salvarEdicaoEntrada(f){
     p.estoque = novoEstoque;
   }
   e.qtd = novoQtd;
-  if (e.tipo !== 'baixa') e.custo = r2(custo);
+  if (e.tipo !== 'baixa' && r2(custo) !== r2(e.custo)){ e.custo = r2(custo); delete e.custoCheio; delete e.desconto; }
   const siblings = e.pedidoId ? S.entradas.filter(x => x.tipo === 'compra' && x.pedidoId === e.pedidoId && x.id !== e.id) : [];
   const siblingOldBuckets = siblings.map(s => bucketOf(s));
   if (e.tipo === 'compra'){
@@ -1391,7 +1393,7 @@ function detalheCliente(id){
   modal(`<h2>${esc(c.nome)}</h2>
   <dl class="kv"><dt>Telefone</dt><dd>${esc(c.telefone || 'Não informado')}</dd>${c.obs ? `<dt>Observação</dt><dd>${esc(c.obs)}</dd>` : ''}<dt>Compras</dt><dd>${ok.length}, total ${brl(sum(ok, v => v.total))}</dd><dt>Deve no fiado</dt><dd>${dev > 0 ? `<span class="chip warn">${brl(dev)}</span>` : 'Nada em aberto'}</dd></dl>
   ${vs.length ? `<div class="extrato scroll"><table class="tbl"><thead><tr><th>Venda</th><th>Data</th><th>Produtos</th><th class="r">Total</th><th>Situação</th><th></th></tr></thead><tbody>${mostrar.map(linhaVendaCliente).join('')}</tbody></table></div>${vs.length > 60 ? `<p class="hint" style="margin-top:6px">Mostrando as 60 vendas mais recentes.</p>` : ''}` : '<p class="empty-inline">Este cliente ainda não comprou.</p>'}
-  <div class="dlg-actions" style="margin-top:16px"><button class="btn" data-act="editar-cliente" data-id="${id}">Editar cadastro</button>${dev > 0 ? `<button class="btn primary" data-act="receber-cliente" data-id="${id}">Receber ${brl(dev)}</button>` : ''}${ok.length && P.downloads ? `<button class="btn" data-act="pdf-cliente" data-id="${id}">Extrato do fiado em PDF</button>` : ''}<button class="btn" data-act="fechar">Fechar</button></div>`);
+  <div class="dlg-actions" style="margin-top:16px"><button class="btn" data-act="editar-cliente" data-id="${id}">Editar cadastro</button>${dev > 0 ? `<button class="btn primary" data-act="receber-cliente" data-id="${id}">Receber ${brl(dev)}</button>` : ''}${ok.length && P.downloads ? `<button class="btn" data-act="pdf-cliente" data-id="${id}">Extrato do fiado em PDF</button><button class="btn" data-act="pdf-compras-cliente" data-id="${id}">Todas as compras em PDF</button>` : ''}<button class="btn" data-act="fechar">Fechar</button></div>`);
 }
 
 /* ---------- VENDAS ---------- */
@@ -1460,7 +1462,7 @@ function detalheVenda(id){
   <dl class="kv"><dt>Data</dt><dd>${fmtData(v.data)} às ${fmtHora(v.data)}</dd><dt>Cliente</dt><dd>${esc(v.clienteNome)}</dd><dt>Pagamento</dt><dd>${esc(v.pagto)}${(v.pagamentos && v.pagamentos.length && (v.pagto === 'Misto' || v.pagamentos.some(p => p.imediato))) ? '<span class="hint" style="display:block">' + v.pagamentos.map(p => esc(p.forma) + ' ' + brl(p.valor)).join(' + ') + '</span>' : ''}${v.pagoEm ? ` (recebido em ${fmtData(v.pagoEm)})` : ''}</dd>${!v.pago && valorPagoVenda(v) > 0 ? `<dt>Já recebido</dt><dd>${brl(valorPagoVenda(v))} (falta ${brl(saldoVenda(v))})</dd>` : ''}${!v.pago && v.vencimento ? `<dt>Previsão de pagamento</dt><dd>${fmtData(v.vencimento)}</dd>` : ''}${v.editadoEm ? `<dt>Retificada</dt><dd>${fmtData(v.editadoEm)} às ${fmtHora(v.editadoEm)}</dd>` : ''}</dl>
   <div class="scroll"><table class="tbl" style="min-width:420px"><thead><tr><th>Produto</th><th class="r">Qtd</th><th class="r">Preço</th><th class="r">Subtotal</th></tr></thead><tbody>${v.itens.map(i => `<tr><td>${esc(i.nome)}</td><td class="r">${i.qtd}</td><td class="r">${brl(i.preco)}</td><td class="r">${brl(i.preco * i.qtd)}</td></tr>`).join('')}</tbody></table></div>
   <dl class="kv" style="margin-top:14px">${v.desconto ? `<dt>Desconto</dt><dd>− ${brl(v.desconto)}</dd>` : ''}<dt>Total</dt><dd>${brl(v.total)}</dd><dt>Custo dos produtos</dt><dd>${brl(v.custoTotal)}</dd><dt>Lucro</dt><dd class="${v.lucro >= 0 ? 'pos' : 'neg'}">${brl(v.lucro)}</dd></dl>
-  <div class="dlg-actions">${!v.cancelada ? `<button class="btn spacer" data-act="editar-venda" data-id="${v.id}">Editar venda</button>` : ''}${!v.cancelada ? `<button class="btn danger" data-act="cancelar-venda" data-id="${v.id}">Cancelar venda</button>` : ''}${!v.cancelada && !v.pago ? `<button class="btn primary" data-act="pagar-venda" data-id="${v.id}">Marcar como pago</button>` : ''}${!v.cancelada && v.pago ? `<button class="btn" data-act="toggle-pago" data-id="${v.id}" data-voltar="venda">Marcar em aberto</button>` : ''}<button class="btn" data-act="fechar">Fechar</button></div>`);
+  <div class="dlg-actions">${!v.cancelada ? `<button class="btn spacer" data-act="editar-venda" data-id="${v.id}">Editar venda</button>` : ''}${!v.cancelada ? `<button class="btn danger" data-act="cancelar-venda" data-id="${v.id}">Cancelar venda</button>` : ''}${!v.cancelada && !v.pago ? `<button class="btn primary" data-act="pagar-venda" data-id="${v.id}">Marcar como pago</button>` : ''}${!v.cancelada && v.pago ? `<button class="btn" data-act="toggle-pago" data-id="${v.id}" data-voltar="venda">Marcar em aberto</button>` : ''}${P.downloads ? `<button class="btn" data-act="pdf-venda" data-id="${v.id}">PDF desta venda</button>` : ''}<button class="btn" data-act="fechar">Fechar</button></div>`);
 }
 function registrarPagamentoVenda(v, dataPag, forma, valor){
   if (!v.pagamentos) v.pagamentos = [];
@@ -1647,14 +1649,14 @@ function linhasExtrato(id){
   let desde = abertas[0];
   if (!desde && todas.length){ const d = new Date(todas.map(ultimo).sort().pop().slice(0, 10) + 'T12:00:00'); d.setDate(d.getDate() - 30); desde = ymd(d); }
   const incl = todas.filter(x => !x.v.pago || ultimo(x) >= desde);
-  const linhas = incl.map(x => ({data:x.v.data, desc:x.v.itens.map(i => `${i.qtd}x ${i.nome}`).join(', '), compra:x.v.total, pago:0}));
+  const linhas = incl.flatMap(x => linhasItens(x.v).map(i => ({data:x.v.data, desc:i.qtd ? `${i.qtd}x ${i.desc} (${brl(i.unit)} cada)` : i.desc, compra:i.valor, pago:0})));
   const pagamentos = new Map();
   incl.forEach(x => x.pags.forEach(p => {
     const k = p.data + '|' + p.forma, o = pagamentos.get(k) || {data:p.data, desc:'PAGAMENTO' + (p.forma ? ' em ' + p.forma : ''), compra:0, pago:0};
     o.pago = r2(o.pago + p.valor); pagamentos.set(k, o);
   }));
   linhas.push(...pagamentos.values());
-  linhas.sort((a, b) => a.data.localeCompare(b.data) || b.compra - a.compra);
+  linhas.sort((a, b) => a.data.localeCompare(b.data) || (a.pago ? 1 : 0) - (b.pago ? 1 : 0));
   let saldo = 0;
   linhas.forEach(l => { saldo = r2(saldo + l.compra - l.pago); l.saldo = saldo; });
   return {linhas, comprado:r2(sum(linhas, l => l.compra)), pago:r2(sum(linhas, l => l.pago)), aberto:r2(sum(incl, x => x.v.pago ? 0 : saldoVenda(x.v)))};
@@ -2277,12 +2279,13 @@ Object.assign(ACTS, {
 });
 
 /* ---------- EDITAR COMPRA INTEIRA ---------- */
+const comDesc = x => x.desconto > 0 && Math.abs(x.custoCheio - x.desconto / x.qtd - x.custo) < 0.01;
 function abrirEditarCompra(id){
   const e = S.entradas.find(x => x.id === id); if (!e) return;
   const l = e.pedidoId ? S.entradas.filter(x => x.tipo === 'compra' && x.pedidoId === e.pedidoId) : [e];
   const rep = l.find(x => x.pagamentos && x.pagamentos.length) || l[0];
   PED = {edit:{ids:l.map(x => x.id), pedidoId:e.pedidoId || null, rep:clone(rep)},
-    itens:l.map(x => ({eid:x.id, pid:x.pid, nome:x.nome, qtd:x.qtd, custo:x.custo})),
+    itens:l.map(x => ({eid:x.id, pid:x.pid, nome:x.nome, qtd:x.qtd, custo:comDesc(x) ? x.custoCheio : x.custo})), desconto:r2(sum(l, x => comDesc(x) ? x.desconto : 0)),
     fornecedor:rep.fornecedor || '', pagto:rep.pago === false ? 'Fiado' : (rep.pagto || 'Dinheiro'), vencimento:rep.vencimento || '', data:rep.data};
   modal(pedidoModalHtml());
 }
@@ -2314,7 +2317,7 @@ function salvarEdicaoCompra(f){
     delete e.pagamentos; delete e.pagoEm;
     if (pagoEm) e.pagoEm = pagoEm;
     if (i === 0 && pagamentos.length) e.pagamentos = pagamentos;
-    return e;
+    return aplicarDesconto(e, it);
   });
 
   for (const [pid, q] of delta){ const p = prod(pid); if (p) p.estoque += q; }
@@ -2335,6 +2338,82 @@ Object.assign(ACTS, {
   'per-caixa': d => { ui.perCaixa = d.v; render(); },
   'tipo-caixa': d => { ui.tipoCaixa = d.v; render(); }
 });
+/* ---------- PDF item por item ---------- */
+function linhasItens(v){
+  const l = v.itens.map(i => ({desc:i.nome, qtd:i.qtd, unit:i.preco, valor:r2(i.preco * i.qtd)}));
+  if (v.desconto) l.push({desc:'Desconto', valor:-r2(v.desconto)});
+  const dif = r2(v.total - sum(l, x => x.valor));
+  if (Math.abs(dif) > 0.009) l.push({desc:'Ajuste', valor:dif});
+  return l;
+}
+const situacaoVenda = v => v.pago ? 'PAGO' : valorPagoVenda(v) > 0 ? `Falta ${brl(saldoVenda(v))}` : 'A pagar';
+function pagamentosDe(v){
+  const l = (v.pagamentos || []).map(p => ({data:p.data || v.data, valor:p.valor, forma:p.forma}));
+  if (v.pago){ const falta = r2(v.total - sum(l, p => p.valor)); if (falta > 0.009) l.push({data:v.pagoEm || v.data, valor:falta, forma:v.formaRecebimento || (['Fiado','Misto'].includes(v.pagto) ? '' : v.pagto)}); }
+  return l;
+}
+/* linhas: {c:[col1..col4], forte} */
+function pdfItens({titulo, meta, linhas, totais, arquivo}){
+  const cols = [{label:'Produto', x:40}, {label:'Qtd', x:370, align:'r'}, {label:'Preço', x:455, align:'r'}, {label:'Valor', x:555, align:'r'}];
+  previewReport({title:'Geladão do Gui — ' + titulo, meta, columns:cols, rows:linhas.map(l => l.c), totalsHtml:totais.map(t => `${esc(t[0])}: ${esc(t[1])}`).join('<br>'), filename:arquivo,
+    build(){
+      const doc = new (getJsPDF())({unit:'pt', format:'a4'}); let y = 54;
+      const fonte = (forte, t) => { doc.setFont('helvetica', forte ? 'bold' : 'normal'); doc.setFontSize(t); };
+      const escreve = (txt, col) => doc.text(txt, col.x, y, col.align ? {align:'right'} : undefined);
+      fonte(true, 16); doc.text('Geladão do Gui', 40, y); y += 18;
+      fonte(false, 12); doc.text(titulo, 40, y); y += 20;
+      fonte(false, 11); meta.forEach(m => { doc.text(m, 40, y); y += 15; }); y += 10;
+      const cab = () => { fonte(true, 10); cols.forEach(c => escreve(c.label, c)); y += 6; doc.line(40, y, 555, y); y += 14; };
+      cab();
+      linhas.forEach(l => {
+        fonte(l.forte, 10);
+        const txt = doc.splitTextToSize(l.c[0], 290), alt = txt.length * 12;
+        if (y + alt > 790){ doc.addPage(); y = 54; cab(); fonte(l.forte, 10); }
+        doc.text(txt, 40, y); l.c.slice(1).forEach((v, i) => { if (v) escreve(v, cols[i + 1]); });
+        y += alt + 5;
+      });
+      if (y > 800 - totais.length * 18 - 20){ doc.addPage(); y = 54; }
+      y += 4; doc.line(40, y, 555, y); y += 20;
+      totais.forEach(t => { fonte(!!t[2], t[2] ? 13 : 11); doc.text(t[0], 40, y); doc.text(t[1], 555, y, {align:'right'}); y += 18; });
+      return doc;
+    }});
+}
+const celulas = i => ({c:[i.desc, i.qtd ? nf(i.qtd) : '', i.unit != null ? brl(i.unit) : '', brl(i.valor)]});
+function pdfVenda(id){
+  const v = S.vendas.find(x => x.id === id); if (!v) return;
+  const pags = pagamentosDe(v);
+  const totais = [['Total', brl(v.total), true]];
+  pags.forEach(p => totais.push([`Pagou em ${fmtData(p.data)}${p.forma ? ' (' + p.forma + ')' : ''}`, brl(p.valor)]));
+  if (!v.pago) totais.push(['EM ABERTO', brl(saldoVenda(v)), true]);
+  else totais.push(['Situação', 'PAGO', true]);
+  pdfItens({titulo:`Comprovante da venda #${v.num}`, meta:[`Cliente: ${v.clienteNome}`, `Data: ${fmtData(v.data)} às ${fmtHora(v.data)}`], linhas:linhasItens(v).map(celulas), totais, arquivo:`venda-${v.num}.pdf`});
+}
+function pdfCompras(id){
+  const c = cli(id); if (!c) return;
+  const vs = S.vendas.filter(v => v.clienteId === id && !v.cancelada).sort((a, b) => a.data.localeCompare(b.data));
+  if (!vs.length) return toast('Este cliente ainda não comprou.', 'erro');
+  const linhas = vs.flatMap(v => [{c:[`Venda #${v.num} · ${fmtData(v.data)} · ${situacaoVenda(v)}`, '', '', brl(v.total)], forte:true}, ...linhasItens(v).map(i => { const l = celulas(i); l.c[0] = '    ' + l.c[0]; return l; })]);
+  const total = sum(vs, v => v.total), aberto = sum(vs, v => v.pago ? 0 : saldoVenda(v));
+  pdfItens({titulo:'Todas as compras', meta:[`Cliente: ${c.nome}`, `Emitido em: ${fmtData(ymd(new Date()))}`], linhas, totais:[['Total das compras', brl(total)], ['Já pagou', brl(r2(total - aberto))], ['EM ABERTO', brl(aberto), true]], arquivo:`compras-${norm(c.nome).replace(/[^a-z0-9]+/g, '-')}.pdf`});
+}
+Object.assign(ACTS, { 'pdf-venda': d => pdfVenda(d.id), 'pdf-compras-cliente': d => pdfCompras(d.id) });
+
+/* ---------- desconto na compra ---------- */
+const pedBruto = () => r2(sum(PED.itens, i => i.qtd * i.custo));
+const pedDesc = () => Math.min(Math.max(PED.desconto || 0, 0), pedBruto());
+function aplicarDesconto(e, it){
+  delete e.custoCheio; delete e.desconto;
+  const bruto = sum(PED.itens, i => i.qtd * i.custo), d = pedDesc();
+  if (!d || !bruto) return e;
+  e.custoCheio = r2(it.custo); e.custo = it.custo * (bruto - d) / bruto; e.desconto = it.qtd * it.custo * d / bruto;
+  return e;
+}
+document.addEventListener('input', ev => {
+  if (ev.target.id !== 'ped-desc' || !PED) return;
+  const v = parseNum(ev.target.value); PED.desconto = isNaN(v) ? 0 : v;
+  const t = $('#ped-totals'); if (t) t.innerHTML = pedTotalHtml();
+});
+
 /* ---------- importar ---------- */
 async function importarDados(file){
   if (ui.loading) return toast('Aguarde os dados carregarem.', 'erro');
